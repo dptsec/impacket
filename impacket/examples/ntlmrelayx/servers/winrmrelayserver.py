@@ -92,11 +92,16 @@ class WinRMRelayServer(Thread):
         def log_message(self, format, *args):
             return
 
-        def send_error(self, code, message=None):
-            if message.find('RPC_OUT') >=0 or message.find('RPC_IN'):
-                LOG.info('(WinRM): send_error path: %s' % self.path.lower())
+        def send_error(self, code, message=None, explain=None):
+            rpc_methods = ('RPC_IN_DATA', 'RPC_OUT_DATA')
+            command = getattr(self, 'command', None)
+            if code == 501 and (
+                command in rpc_methods
+                or (command is None and message and any(m in message for m in rpc_methods))
+            ):
+                LOG.info('(WinRM): send_error path: %s' % getattr(self, 'path', '').lower())
                 return self.do_GET()
-            return http.server.SimpleHTTPRequestHandler.send_error(self,code,message)
+            return http.server.SimpleHTTPRequestHandler.send_error(self, code, message, explain)
 
         def send_not_found(self):
             self.send_response(404)
@@ -262,9 +267,20 @@ class WinRMRelayServer(Thread):
         def do_GET(self):
             return self.do_GETPOST()
 
+        def drain_request_body(self):
+            content_length = self.headers.get('Content-Length')
+            if content_length is not None:
+                try:
+                    length = int(content_length)
+                    if length > 0:
+                        self.rfile.read(length)
+                except Exception:
+                    pass
+
         def do_POST(self):
             wsmanidentify = self.headers.get('WSMANIDENTIFY') # Test-WSMan without error
             if wsmanidentify == 'unauthenticated':
+                self.drain_request_body()
                 LOG.info("HTTP: WS-Management request, sending 200 OK")
                 self.send_response(200)
                 self.send_header('WWW-Authenticate', 'Negotiate')
@@ -287,8 +303,7 @@ class WinRMRelayServer(Thread):
         def do_GETPOST(self):
 
             if self.command == 'POST' and "/wsman" in self.path.lower():
-                content_length = int(self.headers.get('Content-Length', 0))
-                self.rfile.read(content_length)
+                self.drain_request_body()
             else:
                 LOG.info('(WinRM): Client requested path: %s' % self.path.lower())
                 self.send_not_found()
