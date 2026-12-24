@@ -584,5 +584,76 @@ class MSSQLSocksRelayTests(unittest.TestCase):
         self.assertEqual(response["Type"], tds.TDS_PRE_LOGIN)
         self.assertEqual(response["Data"], b"client-partial")
 
+
+class TDSBytesComparisonTests(unittest.TestCase):
+    def test_tds_login_empty_bytes_username_and_password_zero_offsets(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", BytesWarning)
+            login = tds.TDS_LOGIN()
+            login["HostName"] = "WS".encode("utf-16le")
+            login["UserName"] = b""
+            login["Password"] = b""
+            data = login.getData()
+
+        self.assertEqual(login["UserNameOffset"], 0)
+        self.assertEqual(login["PasswordOffset"], 0)
+        self.assertGreater(len(data), 94)
+
+    def test_print_replies_envchange_formats_empty_bytes_as_none(self):
+        import warnings
+        env = tds.TDS_ENVCHANGE_VARCHAR()
+        env["NewValueLen"] = 6
+        env["NewValue"] = "master".encode("utf-16le")
+        env["OldValueLen"] = 0
+        env["OldValue"] = b""
+
+        token = {
+            "TokenType": tds.TDS_ENVCHANGE_TOKEN,
+            "Type": tds.TDS_ENVCHANGE_DATABASE,
+            "Data": env.getData(),
+        }
+        client = tds.MSSQL("server")
+        client.replies = {tds.TDS_ENVCHANGE_TOKEN: [token]}
+        logged = []
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", BytesWarning)
+            client.printReplies(info_logger=logged.append)
+
+        self.assertEqual(logged, ["ENVCHANGE(DATABASE): Old Value: None, New Value: master"])
+
+    def test_smbconnection_kerberos_login_rc4_fallback_handles_bytes_hashes(self):
+        import warnings
+        from impacket.krb5 import constants
+        from impacket.krb5.kerberosv5 import KerberosError
+        from impacket.smb import SMB_DIALECT
+        from impacket.smbconnection import SMBConnection
+
+        etype_err = KerberosError.__new__(KerberosError)
+        etype_err.getErrorCode = mock.Mock(
+            return_value=constants.ErrorCodes.KDC_ERR_ETYPE_NOSUPP.value
+        )
+
+        conn = SMBConnection.__new__(SMBConnection)
+        conn.getDialect = mock.Mock(return_value=SMB_DIALECT)
+        conn.getRemoteName = mock.Mock(return_value="dc01.corp.local")
+        inner = mock.Mock()
+        # Fail twice with KDC_ERR_ETYPE_NOSUPP: first converts password -> bytes
+        # hashes, second checks `not lmhash and not nthash` on bytes without BytesWarning.
+        inner.kerberos_login.side_effect = [etype_err, etype_err]
+        conn._SMBConnection = inner
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", BytesWarning)
+            with self.assertRaises(KerberosError):
+                conn.kerberosLogin(
+                    "alice", "Password123", "CORP.LOCAL",
+                    lmhash=b"", nthash=b"", aesKey=b"", useCache=False,
+                )
+
+        self.assertEqual(inner.kerberos_login.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
