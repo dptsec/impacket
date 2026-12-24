@@ -21,6 +21,7 @@
 #
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from impacket.examples.ntlmrelayx.attacks.ldapattack import LDAPAttack
 
@@ -100,6 +101,40 @@ class ValidatePrivilegesMissingEntriesTests(unittest.TestCase):
         attack = _make_attack([[user], [], [domain], []])
         result = attack.validatePrivileges("bob", self.domain_dumper)
         self._assert_safe_result(result)
+
+
+class RunRejectsAnonymousSessionTests(unittest.TestCase):
+    """run() must not run attacks when the relayed LDAP bind is anonymous.
+
+    The decision is driven by the LDAP "Who Am I?" authorization identity:
+    empty means anonymous, a 'u:DOMAIN\\user' value means authenticated.
+    """
+
+    def _attack(self, whoami_value):
+        attack = LDAPAttack.__new__(LDAPAttack)
+        attack.config = SimpleNamespace(lootdir=".", interactive=False, validateprivs=True)
+        attack.username = "victim"
+        attack.target = None
+        attack.relay_client = None
+        attack.client = Mock()
+        attack.client.extend.standard.who_am_i.return_value = whoami_value
+        return attack
+
+    def test_anonymous_identity_skips_attacks(self):
+        attack = self._attack("")
+        attack.validatePrivileges = Mock()
+        with patch("impacket.examples.ntlmrelayx.attacks.ldapattack.ldapdomaindump"):
+            self.assertIsNone(attack.run())
+        attack.validatePrivileges.assert_not_called()
+
+    def test_authenticated_identity_proceeds(self):
+        attack = self._attack("u:CONTOSO\\victim")
+        reached = RuntimeError("reached validatePrivileges")
+        attack.validatePrivileges = Mock(side_effect=reached)
+        with patch("impacket.examples.ntlmrelayx.attacks.ldapattack.ldapdomaindump"):
+            with self.assertRaises(RuntimeError):
+                attack.run()
+        attack.validatePrivileges.assert_called_once()
 
 
 if __name__ == "__main__":

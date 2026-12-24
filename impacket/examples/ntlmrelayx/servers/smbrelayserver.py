@@ -413,7 +413,13 @@ class SMBRelayServer(Thread):
                 respToken2['ResponseToken'] = securityBlob
                 securityBlob = respToken2.getData()
 
-            if self.config.remove_mic:
+            if authenticateMessage['user_name'] == b'' and self.target.hostname != '127.0.0.1':
+                # Anonymous NTLM carries no credentials; relaying it yields an
+                # unauthenticated session. Refuse it, as the other relay servers do,
+                # keeping the loopback exemption for local-call reflection.
+                LOG.info("(SMB): Anonymous authentication from %s refused; not relaying" % connData['ClientIP'])
+                errorCode = STATUS_ACCESS_DENIED
+            elif self.config.remove_mic:
                 clientResponse, errorCode = self.do_ntlm_auth(client, token,
                                                               connData['CHALLENGE_MESSAGE']['challenge'])
             else:
