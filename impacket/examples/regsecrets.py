@@ -1078,7 +1078,7 @@ class LSASecrets():
                         traceback.print_exc()
                     print(str(e))
                     continue
-                if value is not None and value[1] != 0:
+                if value is not None and isinstance(value[1], (bytes, bytearray)) and value[1]:
                     if self.__vistaStyle is True:
                         record = LSA_SECRET(value[1])
                         tmpKey = self.__sha256(self.__LSAKey, record['EncryptedData'][:32])
@@ -1114,7 +1114,7 @@ class LSASecrets():
                     traceback.print_exc()
                 print(str(e))
                 continue
-            if value is not None and value[1] != 0:
+            if value is not None and isinstance(value[1], (bytes, bytearray)) and value[1]:
                 if self.__vistaStyle is True:
                     record = LSA_SECRET(value[1])
                     tmpKey = self.__sha256(self.__LSAKey, record['EncryptedData'][:32])

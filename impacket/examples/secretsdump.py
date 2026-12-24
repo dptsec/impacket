@@ -2558,7 +2558,7 @@ class LSASecrets(OfflineRegistry):
             return
         try:
             # Remove unnecessary value
-            keys.remove(b'NL$Control')
+            keys.remove('NL$Control')
         except:
             pass
 
@@ -2575,7 +2575,7 @@ class LSASecrets(OfflineRegistry):
             for valueType in valueTypeList:
                 isHistory = False
                 value = self.getValue('\\Policy\\Secrets\\{}\\{}\\default'.format(key,valueType))
-                if value is not None and value[1] != 0:
+                if value is not None and isinstance(value[1], (bytes, bytearray)) and value[1]:
                     if self.__vistaStyle is True:
                         record = LSA_SECRET(value[1])
                         tmpKey = self.__sha256(self.__LSAKey, record['EncryptedData'][:32])

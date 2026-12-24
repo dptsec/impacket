@@ -11,12 +11,14 @@
 import os
 import logging
 import struct
+import warnings
 import pytest
 import unittest
 from unittest import mock
 from tests import RemoteTestCase
 
 from impacket.dcerpc.v5 import samr
+from impacket.examples import regsecrets
 from impacket.examples.secretsdump import LocalOperations, RemoteOperations, SAMHashes, LSASecrets, NTDSHashes
 from impacket.smbconnection import SMBConnection
 
@@ -520,12 +522,14 @@ class LocalServiceAccountSecretsTests(unittest.TestCase):
         bootKey = LocalOperations(LOCAL_SYSTEM_HIVE).getBootKey()
         self.assertEqual(bootKey.hex(), "4c695b55f0f423fa70a87bbe173edfc6")
 
-        lsa = LSASecrets(LOCAL_SECURITY_HIVE, bootKey, isRemote=False,
-                         history=True, perSecretCallback=callback,
-                         systemHive=LOCAL_SYSTEM_HIVE, mode='rb')
-        lsa.dumpCachedHashes()
-        lsa.dumpSecrets()
-        lsa.finish()
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            lsa = LSASecrets(LOCAL_SECURITY_HIVE, bootKey, isRemote=False,
+                             history=True, perSecretCallback=callback,
+                             systemHive=LOCAL_SYSTEM_HIVE, mode='rb')
+            lsa.dumpCachedHashes()
+            lsa.dumpSecrets()
+            lsa.finish()
 
         for expected in self.EXPECTED:
             self.assertIn(expected, secrets)
@@ -601,6 +605,51 @@ class LocalServiceAccountSecretsTests(unittest.TestCase):
             'right-user:current',
             'right-user:old',
         ])
+
+    def test_dump_secrets_skips_nl_control_and_empty_secret_values_without_bytes_warning(self):
+        lsa = LSASecrets(None, b'\x11' * 16, history=True)
+        lsa._LSASecrets__securityFile = 'SECURITY'
+        lsa._LSASecrets__LSAKey = b'\x22' * 32
+        lsa._LSASecrets__vistaStyle = True
+        lsa.enumKey = mock.Mock(return_value=['NL$Control', '_SC_empty_bytes', '_SC_empty_int', '_SC_empty_str'])
+
+        queried_paths = []
+
+        def fake_get_value(path):
+            queried_paths.append(path)
+            if '_SC_empty_bytes' in path:
+                return (0, b'')
+            if '_SC_empty_int' in path:
+                return (0, 0)
+            if '_SC_empty_str' in path:
+                return (0, '')
+            return None
+
+        lsa.getValue = fake_get_value
+        lsa._LSASecrets__printSecret = mock.Mock()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            lsa.dumpSecrets()
+
+        self.assertTrue(all('NL$Control' not in p for p in queried_paths))
+        lsa._LSASecrets__printSecret.assert_not_called()
+
+        remote_ops = mock.Mock()
+        remote_ops.enumSubKey.return_value = ['NL$Control', '_SC_empty_rrp']
+        remote_ops.retrieveSubKey.return_value = (0, b'')
+
+        reg_lsa = regsecrets.LSASecrets(b'\x11' * 16, remoteOps=remote_ops, history=True)
+        reg_lsa._LSASecrets__LSAKey = b'\x22' * 32
+        reg_lsa._LSASecrets__vistaStyle = True
+        reg_lsa._LSASecrets__printSecret = mock.Mock()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            reg_lsa.dumpSecrets()
+            self.assertIsNone(reg_lsa.getSecret('_SC_empty_rrp'))
+
+        reg_lsa._LSASecrets__printSecret.assert_not_called()
 
 
 if __name__ == "__main__":
