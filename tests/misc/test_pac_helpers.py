@@ -11,6 +11,7 @@
 #
 
 import unittest
+import warnings
 
 from impacket.krb5 import constants, pac
 
@@ -80,6 +81,16 @@ class TestPacHelpers(unittest.TestCase):
         self.assertEqual(len(bytes(updated_server['Signature'])), 12)
         self.assertEqual(len(bytes(updated_priv['Signature'])), 12)
         self.assertEqual(pac_type['cBuffers'], 4)
+
+    def test_coerce_hex_key_handles_raw_bytes_without_bytes_warning(self):
+        raw_key = b'\x89\xab\xcd\xef' * 4
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            self.assertIsNone(pac._coerce_hex_key(None))
+            self.assertIsNone(pac._coerce_hex_key(''))
+            self.assertIsNone(pac._coerce_hex_key(b''))
+            self.assertEqual(pac._coerce_hex_key(raw_key), raw_key)
+            self.assertEqual(pac._coerce_hex_key('41' * 16), b'A' * 16)
 
 
 if __name__ == '__main__':

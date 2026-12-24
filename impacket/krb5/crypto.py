@@ -338,17 +338,16 @@ class _DESCBC(_SimplifiedEnctype):
                 
             tempstring = XOR(tempstring,temp56)
         
-        tempkey = ''.join(chr(byte) for byte in addparity(tempstring))
+        tempkey = bytearray(addparity(tempstring))
         if _is_weak_des_key(tempkey):
-            tempkey[7] = chr(ord(tempkey[7]) ^ 0xF0)
+            tempkey[7] ^= 0xF0
 
-        cipher = DES.new(b(tempkey), DES.MODE_CBC, b(tempkey))
-        checksumkey = cipher.encrypt(s)[-8:]
-        checksumkey = fixparity(checksumkey)
+        cipher = DES.new(bytes(tempkey), DES.MODE_CBC, bytes(tempkey))
+        checksumkey = bytearray(fixparity(cipher.encrypt(s)[-8:]))
         if _is_weak_des_key(checksumkey):
-            checksumkey[7] = chr(ord(checksumkey[7]) ^ 0xF0)
-        
-        return Key(cls.enctype, checksumkey)
+            checksumkey[7] ^= 0xF0
+
+        return Key(cls.enctype, bytes(checksumkey))
 
     @classmethod
     def basic_encrypt(cls, key, plaintext):
