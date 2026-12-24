@@ -45,9 +45,9 @@ class IMAPRelayClient(ProtocolClient):
 
     def sendNegotiate(self,negotiateMessage):
         negotiate = base64.b64encode(negotiateMessage)
-        self.session.send('%s AUTHENTICATE NTLM%s' % (self.authTag,imaplib.CRLF))
+        self.session.send(b'%s AUTHENTICATE NTLM%s' % (self.authTag, imaplib.CRLF))
         resp = self.session.readline().strip()
-        if resp != '+':
+        if resp != b'+':
             LOG.error('IMAP Client error, expected continuation (+), got %s ' % resp)
             return False
         else:

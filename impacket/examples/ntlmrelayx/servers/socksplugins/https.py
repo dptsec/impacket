@@ -53,6 +53,8 @@ class HTTPSSocksRelay(SSLServerMixin, HTTPSocksRelay):
             except SSL.ZeroReturnError:
                 # The SSL connection was closed, return
                 return
+            if data == b'':
+                return
             # Pass the request to the server
             tosend = self.prepareRequest(data)
             self.relaySocket.send(tosend)
