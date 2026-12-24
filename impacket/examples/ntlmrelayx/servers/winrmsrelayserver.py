@@ -375,7 +375,7 @@ class WinRMSRelayServer(Thread):
             return True
 
         def do_ntlm_auth(self,token,authenticateMessage):
-            if authenticateMessage['user_name'] != '' or self.target.hostname == '127.0.0.1':
+            if authenticateMessage['user_name'] != b'' or self.target.hostname == '127.0.0.1':
                 clientResponse, errorCode = self.client.sendAuth(token)
             else:
                 errorCode = STATUS_ACCESS_DENIED
@@ -501,7 +501,7 @@ class WinRMSRelayServer(Thread):
 
                     # Only skip to next if the login actually failed, not if it was just anonymous login or a system account
                     # which we don't want
-                    if authenticateMessage['user_name'] != '':  # and authenticateMessage['user_name'][-1] != '$':
+                    if authenticateMessage['user_name'] != b'':  # and authenticateMessage['user_name'][-1] != '$':
                         # No anonymous login, go to next host and avoid triggering a popup
                         self.target = self.server.config.target.getTarget(identity=self.authUser)
                         if self.target is None:

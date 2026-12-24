@@ -515,7 +515,11 @@ class LDAPAttack(ProtocolAttack):
             'aclEscalateIn': None # The object which ACL we can edit
         }
         self.client.search(domainDumper.root, '(sAMAccountName=%s)' % escape_filter_chars(uname), attributes=['objectSid', 'primaryGroupId'])
-        user = self.client.entries[0]
+        try:
+            user = self.client.entries[0]
+        except IndexError:
+            LOG.error('User not found in LDAP: %s' % uname)
+            return (None, privs)
         usersid = user['objectSid'].value
         sidmapping[usersid] = user.entry_dn
         membersids.append(usersid)
@@ -528,11 +532,19 @@ class LDAPAttack(ProtocolAttack):
         # Also search by primarygroupid
         # First get domain SID
         self.client.search(domainDumper.root, '(objectClass=domain)', attributes=['objectSid'])
-        domainsid = self.client.entries[0]['objectSid'].value
+        try:
+            domainsid = self.client.entries[0]['objectSid'].value
+        except IndexError:
+            LOG.error('Could not retrieve the domain SID from LDAP')
+            return (None, privs)
         gid = user['primaryGroupId'].value
         # Now search for this group by SID
         self.client.search(domainDumper.root, '(objectSid=%s-%d)' % (domainsid, gid), attributes=['name', 'objectSid', 'distinguishedName'])
-        group = self.client.entries[0]
+        try:
+            group = self.client.entries[0]
+        except IndexError:
+            LOG.error('Could not retrieve the primary group (gid %d) from LDAP' % gid)
+            return (None, privs)
         LOG.debug('User is a member of: %s' % self.client.entries)
         # Add the group sid of the primary group to the list
         sidmapping[group['objectSid'].value] = group.entry_dn
@@ -1330,15 +1342,19 @@ class LDAPAttack(ProtocolAttack):
             self.client.search(domainDumper.root, "(ObjectClass=domain)", attributes=['wellKnownObjects'])
             # Computer well-known GUID
             # https://social.technet.microsoft.com/Forums/windowsserver/en-US/d028952f-a25a-42e6-99c5-28beae2d3ac3/how-can-i-know-the-default-computer-container?forum=winservergen
-            computerscontainer = [
-                entry.decode('utf-8').split(":")[-1] for entry in self.client.entries[0]["wellKnownObjects"]
-                if b"AA312825768811D1ADED00C04FD8D5CD" in entry
-            ][0]
-            LOG.debug("Computer container is {}".format(computerscontainer))
-            self.addComputer(computerscontainer, domainDumper)
+            try:
+                computerscontainer = [
+                    entry.decode('utf-8').split(":")[-1] for entry in self.client.entries[0]["wellKnownObjects"]
+                    if b"AA312825768811D1ADED00C04FD8D5CD" in entry
+                ][0]
+            except IndexError:
+                LOG.error('Could not locate the Computers container in the domain object; skipping add-computer')
+            else:
+                LOG.debug("Computer container is {}".format(computerscontainer))
+                self.addComputer(computerscontainer, domainDumper)
 
         # Perform the Delegate attack on --delegate-target, or on the relayed computer account by default
-        if self.config.delegateaccess and (self.config.delegatetarget or self.username[-1] == '$'):
+        if self.config.delegateaccess and (self.config.delegatetarget or self.username.endswith('$')):
             targetsam = self.config.delegatetarget if self.config.delegatetarget else self.username
             self.delegateAttack(self.config.escalateuser, targetsam, domainDumper, self.config.sid)
             return
