@@ -1510,7 +1510,7 @@ class DCERPC_v5(DCERPC):
         self.__aesKey   = aesKey
         self.__TGT      = TGT
         self.__TGS      = TGS
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:
@@ -1654,9 +1654,9 @@ class DCERPC_v5(DCERPC):
                 if self.__auth_type == RPC_C_AUTHN_WINNT:
                     if self.__flags & ntlm.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY:
                         self.__clientSigningKey = ntlm.SIGNKEY(self.__flags, self.__sessionKey)
-                        self.__serverSigningKey = ntlm.SIGNKEY(self.__flags, self.__sessionKey,b"Server")
+                        self.__serverSigningKey = ntlm.SIGNKEY(self.__flags, self.__sessionKey, 'Server')
                         self.__clientSealingKey = ntlm.SEALKEY(self.__flags, self.__sessionKey)
-                        self.__serverSealingKey = ntlm.SEALKEY(self.__flags, self.__sessionKey,b"Server")
+                        self.__serverSealingKey = ntlm.SEALKEY(self.__flags, self.__sessionKey, 'Server')
                         # Preparing the keys handle states
                         cipher3 = ARC4.new(self.__clientSealingKey)
                         self.__clientSealingHandle = cipher3.encrypt

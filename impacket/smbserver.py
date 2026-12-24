@@ -5318,7 +5318,7 @@ class SMBSERVER(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
     def addCredential(self, name, uid, lmhash, nthash):
         # If we have hashes, normalize them
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:

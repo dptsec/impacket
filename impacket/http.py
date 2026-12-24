@@ -73,7 +73,7 @@ class HTTPClientSecurityProvider:
         self.__password = password
         self.__domain   = domain
 
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:
@@ -86,6 +86,9 @@ class HTTPClientSecurityProvider:
                 self.__lmhash = lmhash
                 self.__nthash = nthash
                 pass
+        else:
+            self.__lmhash = ''
+            self.__nthash = ''
 
         self.__aesKey = aesKey
         self.__TGT    = TGT
@@ -126,8 +129,8 @@ class HTTPClientSecurityProvider:
             raise Exception('%s auth type not supported' % self.__auth_type)
 
     def get_auth_headers_basic(self, http_obj, method, path, headers):
-        if self.__lmhash != '' or self.__nthash != '' or \
-           self.__aesKey != '' or self.__TGT != None or self.__TGS != None:
+        if self.__lmhash or self.__nthash or \
+           self.__aesKey or self.__TGT is not None or self.__TGS is not None:
             raise Exception('Basic authentication in HTTP connection used, '
                             'so set a plaintext credentials to connect.')
 
@@ -184,7 +187,7 @@ class HTTPClientSecurityProvider:
         return serverChallenge, None
 
     def get_auth_headers_auto(self, http_obj, method, path, headers):
-        if self.__aesKey != '' or self.__TGT != None or self.__TGS != None:
+        if self.__aesKey or self.__TGT is not None or self.__TGS is not None:
             raise Exception('NTLM authentication in HTTP connection used, ' \
                             'cannot use Kerberos.')
 

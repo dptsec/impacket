@@ -384,7 +384,7 @@ class LDAPConnection:
         :return: True, raises a LDAPSessionError if error.
         """
 
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0' + lmhash
             if len(nthash) % 2:
@@ -547,7 +547,7 @@ class LDAPConnection:
             response = self.sendReceive(bindRequest)[0]['protocolOp']
         elif authenticationChoice == 'sicilyNegotiate':
             # Deal with NTLM Authentication
-            if lmhash != '' or nthash != '':
+            if lmhash or nthash:
                 if len(lmhash) % 2:
                     lmhash = '0' + lmhash
                 if len(nthash) % 2:
@@ -582,7 +582,7 @@ class LDAPConnection:
             bindRequest['authentication']['sicilyResponse'] = type3.getData()
             response = self.sendReceive(bindRequest)[0]['protocolOp']
         elif authenticationChoice == 'sasl':
-            if lmhash != '' or nthash != '':
+            if lmhash or nthash:
                 if len(lmhash) % 2:
                     lmhash = '0' + lmhash
                 if len(nthash) % 2:

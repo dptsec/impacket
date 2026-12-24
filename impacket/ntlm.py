@@ -454,7 +454,9 @@ class NTLMAuthChallengeResponse(Structure):
            # NTLMSSP_TARGET      |
            0)
         # Here we do the stuff
-        if username and ( lmhash != '' or nthash != ''):            
+        if username and (lmhash or nthash):
+            lmhash = LMOWFv1(password, lmhash, nthash)
+            nthash = NTOWFv1(password, lmhash, nthash)
             self['lanman'] = get_ntlmv1_response(lmhash, challenge)
             self['ntlm'] = get_ntlmv1_response(nthash, challenge)
         elif username and password:
@@ -688,7 +690,7 @@ def getNTLMSSPType3(type1, type2, user, password, domain, lmhash = '', nthash = 
                            lmhash, nthash, use_ntlmv2)
 
     # Special case for anonymous login
-    if user == '' and password == '' and lmhash == '' and nthash == '':
+    if not user and not password and not lmhash and not nthash:
       keyExchangeKey = b'\x00'*16
 
     # If we set up key exchange, let's fill the right variables
@@ -724,7 +726,7 @@ def getNTLMSSPType3(type1, type2, user, password, domain, lmhash = '', nthash = 
     ntlmChallengeResponse['flags'] = responseFlags
     ntlmChallengeResponse['domain_name'] = domain.encode('utf-16le')
     ntlmChallengeResponse['host_name'] = type1.getWorkstation().encode('utf-16le')
-    if lmResponse == '':
+    if not lmResponse:
         ntlmChallengeResponse['lanman'] = b'\x00'
     else:
         ntlmChallengeResponse['lanman'] = lmResponse
@@ -787,12 +789,12 @@ def compute_lmhash(password):
     return lmhash
 
 def NTOWFv1(password, lmhash = '', nthash=''):
-    if nthash != '':
+    if nthash:
        return nthash
     return compute_nthash(password)   
 
 def LMOWFv1(password, lmhash = '', nthash=''):
-    if lmhash != '':
+    if lmhash:
        return lmhash
     return compute_lmhash(password)
 
@@ -851,6 +853,8 @@ def SIGN(flags, signingKey, message, seqNum, handle):
    return MAC(flags, handle, signingKey, seqNum, message)
 
 def SIGNKEY(flags, randomSessionKey, mode = 'Client'):
+   if isinstance(mode, bytes):
+       mode = mode.decode('ascii')
    if flags & NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY:
        if mode == 'Client':
            md5 = hashlib.new('md5')
@@ -865,6 +869,8 @@ def SIGNKEY(flags, randomSessionKey, mode = 'Client'):
    return signKey
 
 def SEALKEY(flags, randomSessionKey, mode = 'Client'):
+   if isinstance(mode, bytes):
+       mode = mode.decode('ascii')
    if flags & NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY:
        if flags & NTLMSSP_NEGOTIATE_128:
            sealKey = randomSessionKey
@@ -926,7 +932,7 @@ def hmac_md5(key, data):
     return h.digest()
 
 def NTOWFv2( user, password, domain, hash = ''):
-    if hash != '':
+    if hash:
        theHash = hash 
     else:
        theHash = compute_nthash(password)

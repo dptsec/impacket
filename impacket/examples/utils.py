@@ -106,7 +106,7 @@ def ldap3_kerberos_login(connection, target, user, password, domain='', lmhash='
     :return: True, raises an Exception if error.
     """
 
-    if lmhash != '' or nthash != '':
+    if lmhash or nthash:
         if len(lmhash) % 2:
             lmhash = '0' + lmhash
         if len(nthash) % 2:
