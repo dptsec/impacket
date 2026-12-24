@@ -931,7 +931,7 @@ class MS14_068:
                         # Windows XP). So, if that's the case we'll force using RC4 by converting
                         # the password to lm/nt hashes and hope for the best. If that's already
                         # done, byebye.
-                        if self.__lmhash == '' and self.__nthash == '':
+                        if not self.__lmhash and not self.__nthash:
                             from impacket.ntlm import compute_lmhash, compute_nthash
                             self.__lmhash = compute_lmhash(self.__password)
                             self.__nthash = compute_nthash(self.__password)
@@ -960,12 +960,12 @@ class MS14_068:
                 # AS-REP encrypted part (includes TGS session key or
                 # application session key), encrypted with the client key
                 # (Section 5.4.2)
-                if self.__nthash != '':
-                    key = Key(cipher.enctype,self.__nthash)
+                if self.__nthash:
+                    key = Key(cipher.enctype, self.__nthash)
                 else:
                     key = cipher.string_to_key(self.__password, salt, None)
 
-                plainText = cipher.decrypt(key, 3, cipherText)
+                plainText = cipher.decrypt(key, 3, cipherText.asOctets())
                 encASRepPart = decoder.decode(plainText, asn1Spec = EncASRepPart())[0]
                 authTime = encASRepPart['authtime']
 
@@ -986,7 +986,7 @@ class MS14_068:
                         # Windows XP). So, if that's the case we'll force using RC4 by converting
                         # the password to lm/nt hashes and hope for the best. If that's already
                         # done, byebye.
-                        if self.__lmhash == '' and self.__nthash == '':
+                        if not self.__lmhash and not self.__nthash:
                             from impacket.ntlm import compute_lmhash, compute_nthash
                             self.__lmhash = compute_lmhash(self.__password)
                             self.__nthash = compute_nthash(self.__password)
