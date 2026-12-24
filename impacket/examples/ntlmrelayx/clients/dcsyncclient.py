@@ -404,7 +404,7 @@ class DCSYNCRelayClient(ProtocolClient):
         domainName, authenticateMessage['user_name'].decode('utf-16le')))
 
         encryptedSessionKey = authenticateMessage['session_key']
-        if encryptedSessionKey != '':
+        if encryptedSessionKey != b'':
             signingKey = generateEncryptedSessionKey(
                 resp['ValidationInformation']['ValidationSam4']['UserSessionKey'], encryptedSessionKey)
         else:
@@ -413,9 +413,9 @@ class DCSYNCRelayClient(ProtocolClient):
         LOG.info("NTLM Sign/seal key: %s " % hexlify(signingKey).decode('utf-8'))
         if flags & ntlm.NTLMSSP_NEGOTIATE_EXTENDED_SESSIONSECURITY:
             self.session._DCERPC_v5__clientSigningKey = ntlm.SIGNKEY(flags, signingKey)
-            self.session._DCERPC_v5__serverSigningKey = ntlm.SIGNKEY(flags, signingKey,b"Server")
+            self.session._DCERPC_v5__serverSigningKey = ntlm.SIGNKEY(flags, signingKey, 'Server')
             self.session._DCERPC_v5__clientSealingKey = ntlm.SEALKEY(flags, signingKey)
-            self.session._DCERPC_v5__serverSealingKey = ntlm.SEALKEY(flags, signingKey,b"Server")
+            self.session._DCERPC_v5__serverSealingKey = ntlm.SEALKEY(flags, signingKey, 'Server')
             # Preparing the keys handle states
             cipher3 = ARC4.new(self.session._DCERPC_v5__clientSealingKey)
             self.session._DCERPC_v5__clientSealingHandle = cipher3.encrypt
