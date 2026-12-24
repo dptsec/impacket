@@ -3454,7 +3454,7 @@ class SMB(object):
         # TGS['cipher'] = the cipher used
         # TGS['sessionKey'] = the sessionKey
         # If we have hashes, normalize them
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:
@@ -3784,7 +3784,7 @@ class SMB(object):
     def login(self, user, password, domain = '', lmhash = '', nthash = '', ntlm_fallback = True):
 
         # If we have hashes, normalize them
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:
@@ -3832,9 +3832,9 @@ class SMB(object):
         # Only supports NTLMv1
         # Password is only encrypted if the server passed us an "encryption key" during protocol dialect negotiation
         if self._dialects_parameters['ChallengeLength'] > 0:
-            if lmhash != '' or nthash != '':
-               pwd_ansi = self.get_ntlmv1_response(lmhash)
-               pwd_unicode = self.get_ntlmv1_response(nthash)
+            if lmhash or nthash:
+               pwd_ansi = self.get_ntlmv1_response(lmhash or ntlm.LMOWFv1(password))
+               pwd_unicode = self.get_ntlmv1_response(nthash or ntlm.NTOWFv1(password))
             elif password:
                lmhash = ntlm.compute_lmhash(password)
                nthash = ntlm.compute_nthash(password)
@@ -4531,7 +4531,14 @@ class SMB(object):
         smb_packet = NewSMBPacket()
         smb_packet['Tid'] = tid
         #    setup depends on NT_TRANSACT subcommands so it may be 0.
-        setup_bytes = pack('<H', setup) if setup != '' else ''
+        if isinstance(setup, int):
+            setup_bytes = pack('<H', setup)
+        elif isinstance(setup, bytes):
+            setup_bytes = setup
+        elif setup == '':
+            setup_bytes = b''
+        else:
+            setup_bytes = pack('<H', setup)
 
         transCommand = SMBCommand(SMB.SMB_COM_NT_TRANSACT)
         transCommand['Parameters'] = SMBNTTransaction_Parameters()

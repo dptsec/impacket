@@ -492,7 +492,7 @@ class SMBRelayClient(ProtocolClient):
         v1client = self.session.getSMBServer()
         flags2 = v1client.get_flags()[1]
         v1client.set_flags(flags2=flags2 & (~SMB.FLAGS2_EXTENDED_SECURITY))
-        if sessionSetupData['Account'] != '':
+        if sessionSetupData['Account']:
             LOG.debug("(SMB) sessionnSetupData Account is not empty. Send them to server")
             smb = NewSMBPacket()
             smb['Flags1'] = 8

@@ -2792,7 +2792,7 @@ def hSamrChangePasswordUser(dce, userHandle, oldPassword, newPassword, oldPwdHas
 
     from impacket import crypto, ntlm
 
-    if oldPwdHashNT == '':
+    if not oldPwdHashNT:
         oldPwdHashNT = ntlm.NTOWFv1(oldPassword)
     else:
         # Let's convert the hashes to binary form, if not yet
@@ -2801,7 +2801,7 @@ def hSamrChangePasswordUser(dce, userHandle, oldPassword, newPassword, oldPwdHas
         except:
             pass
 
-    if newPwdHashLM == '':
+    if not newPwdHashLM:
         newPwdHashLM = ntlm.LMOWFv1(newPassword)
     else:
         # Let's convert the hashes to binary form, if not yet
@@ -2810,7 +2810,7 @@ def hSamrChangePasswordUser(dce, userHandle, oldPassword, newPassword, oldPwdHas
         except:
             pass
 
-    if newPwdHashNT == '':
+    if not newPwdHashNT:
         newPwdHashNT = ntlm.NTOWFv1(newPassword)
     else:
         # Let's convert the hashes to binary form, if not yet
@@ -2844,7 +2844,7 @@ def hSamrUnicodeChangePasswordUser2(dce, serverName='\x00', userName='', oldPass
         LOG.critical("See https://pypi.org/project/pycryptodomex/")
     from impacket import crypto, ntlm
 
-    if oldPwdHashLM == '' and oldPwdHashNT == '':
+    if not oldPwdHashLM and not oldPwdHashNT:
         oldPwdHashLM = ntlm.LMOWFv1(oldPassword)
         oldPwdHashNT = ntlm.NTOWFv1(oldPassword)
     else:
@@ -2853,10 +2853,13 @@ def hSamrUnicodeChangePasswordUser2(dce, serverName='\x00', userName='', oldPass
             oldPwdHashLM = unhexlify(oldPwdHashLM)
         except:
             pass
-        try:
-            oldPwdHashNT = unhexlify(oldPwdHashNT)
-        except:
-            pass
+        if not oldPwdHashNT:
+            oldPwdHashNT = ntlm.NTOWFv1(oldPassword)
+        else:
+            try:
+                oldPwdHashNT = unhexlify(oldPwdHashNT)
+            except:
+                pass
 
     if isinstance(newPassword, bytes):
         import sys
@@ -3011,7 +3014,7 @@ def hSamrSetNTInternal1(dce, userHandle, password, hashNT=''):
 
     from impacket import crypto, ntlm
 
-    if hashNT == '':
+    if not hashNT:
         hashNT = ntlm.NTOWFv1(password)
     else:
         # Let's convert the hashes to binary form, if not yet
