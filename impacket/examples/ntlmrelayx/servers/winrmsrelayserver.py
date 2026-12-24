@@ -121,11 +121,16 @@ class WinRMSRelayServer(Thread):
         def log_message(self, format, *args):
             return
 
-        def send_error(self, code, message=None):
-            if message.find('RPC_OUT') >= 0 or message.find('RPC_IN'):
-                LOG.info('(WinRMS): send_error path: %s' % self.path.lower())
+        def send_error(self, code, message=None, explain=None):
+            rpc_methods = ('RPC_IN_DATA', 'RPC_OUT_DATA')
+            command = getattr(self, 'command', None)
+            if code == 501 and (
+                command in rpc_methods
+                or (command is None and message and any(m in message for m in rpc_methods))
+            ):
+                LOG.info('(WinRMS): send_error path: %s' % getattr(self, 'path', '').lower())
                 return self.do_GET()
-            return http.server.SimpleHTTPRequestHandler.send_error(self, code, message)
+            return http.server.SimpleHTTPRequestHandler.send_error(self, code, message, explain)
 
         def send_not_found(self):
             self.send_response(404)
@@ -305,8 +310,12 @@ class WinRMSRelayServer(Thread):
 
         def do_GETPOST(self): 
             if self.command == 'POST' and "/wsman" in self.path.lower():
-                content_length = int(self.headers.get('Content-Length', 0))
-                self.rfile.read(content_length)
+                try:
+                    content_length = int(self.headers.get('Content-Length', 0))
+                    if content_length > 0:
+                        self.rfile.read(content_length)
+                except Exception:
+                    pass
             else:
                 LOG.info('(WinRMS): Client requested path: %s' % self.path.lower())
                 self.send_not_found()

@@ -107,10 +107,20 @@ class HTTPRelayServer(Thread):
         def log_message(self, format, *args):
             return
 
-        def send_error(self, code, message=None):
-            if message.find('RPC_OUT') >=0 or message.find('RPC_IN'):
+        def send_error(self, code, message=None, explain=None):
+            # Intercept only the 501 "Unsupported method" error for RPC-over-HTTP
+            # (RPC_IN_DATA / RPC_OUT_DATA), after parse_request() has populated
+            # self.command, self.path, and self.headers, and route it through do_GET.
+            # For any other error (e.g. 400 malformed request line, 414 URI too long,
+            # 431 headers too large), self.path or self.headers may not be set.
+            rpc_methods = ('RPC_IN_DATA', 'RPC_OUT_DATA')
+            command = getattr(self, 'command', None)
+            if code == 501 and (
+                command in rpc_methods
+                or (command is None and message and any(m in message for m in rpc_methods))
+            ):
                 return self.do_GET()
-            return http.server.SimpleHTTPRequestHandler.send_error(self,code,message)
+            return http.server.SimpleHTTPRequestHandler.send_error(self, code, message, explain)
 
         def send_not_found(self):
             self.send_response(404)
@@ -159,9 +169,25 @@ class HTTPRelayServer(Thread):
                 self.end_headers()
                 self.wfile.write(imgFile_data)
 
+        def drain_request_body(self):
+            # RPC_IN_DATA / RPC_OUT_DATA declare a streaming virtual-channel
+            # Content-Length (e.g. 1 GB in [MS-RPCH] 2.1.2.1.1) without sending
+            # body bytes before NTLM authentication completes; reading it here
+            # would block forever before strip_blob() inspects Authorization.
+            if getattr(self, 'command', None) in ('RPC_IN_DATA', 'RPC_OUT_DATA'):
+                return
+            contentLength = self.headers.get("Content-Length")
+            if contentLength is not None:
+                try:
+                    length = int(contentLength)
+                    if length > 0:
+                        self.rfile.read(length)
+                except Exception:
+                    pass
+
         def strip_blob(self, proxy):
-            # Get the body of the request if any
-            # Otherwise, successive requests will not be handled properly
+            token = None
+            messageType = 0
             if proxy:
                 proxyAuthHeader = self.headers.get('Proxy-Authorization')
             else:
@@ -169,21 +195,24 @@ class HTTPRelayServer(Thread):
 
             if (proxy and proxyAuthHeader is None) or (not proxy and autorizationHeader is None):
                 self.do_AUTHHEAD(message = b'NTLM',proxy=proxy)
-                messageType = 0
-                token = None
             else:
                 if proxy:
                     typeX = proxyAuthHeader
                 else:
                     typeX = autorizationHeader
                 try:
-                    _, blob = typeX.split('NTLM')
+                    scheme, blob = typeX.split(None, 1)
+                    if scheme.lower() != 'ntlm':
+                        raise ValueError('Unsupported HTTP authentication scheme %s' % scheme)
                     token = base64.b64decode(blob.strip())
+                    if not token.startswith(b'NTLMSSP\x00') or len(token) < 12:
+                        raise ValueError('Invalid NTLMSSP token')
+                    messageType = struct.unpack('<L', token[len('NTLMSSP\x00'):len('NTLMSSP\x00') + 4])[0]
                 except Exception:
                     LOG.debug("(HTTP): Exception:", exc_info=True)
                     self.do_AUTHHEAD(message = b'NTLM', proxy=proxy)
-                else:
-                    messageType = struct.unpack('<L',token[len('NTLMSSP\x00'):len('NTLMSSP\x00')+4])[0]
+                    token = None
+                    messageType = 0
 
             return token, messageType
 
@@ -202,6 +231,7 @@ class HTTPRelayServer(Thread):
             return
 
         def do_PROPFIND(self):
+            self.drain_request_body()
 
             LOG.info('(HTTP): Client requested path: %s' % self.path.lower())
 
@@ -262,12 +292,7 @@ class HTTPRelayServer(Thread):
             return
 
         def do_GET(self):
-            contentLength = self.headers.get("Content-Length")
-            if contentLength is not None:
-                try:
-                    self.rfile.read(int(contentLength))
-                except Exception:
-                    pass
+            self.drain_request_body()
 
             if self.server.config.mode == 'REDIRECT':
                 self.do_SMBREDIRECT()
@@ -409,7 +434,7 @@ class HTTPRelayServer(Thread):
                 LOG.info("(HTTP): Connection from %s@%s controlled, attacking target %s://%s" % (self.authUser, self.client_address[0], self.target.scheme, self.target.netloc))
 
                 self.relayToHost = True
-                self.do_REDIRECT()
+                self.do_REDIRECT(proxy=proxy)
 
         def do_relay(self, messageType, token, proxy, content = None):
             if messageType == 1:
@@ -456,7 +481,7 @@ class HTTPRelayServer(Thread):
 
                         LOG.info("(HTTP): Connection from %s@%s controlled, attacking target %s://%s" % (self.authUser, self.client_address[0], self.target.scheme, self.target.netloc))
 
-                        self.do_REDIRECT()
+                        self.do_REDIRECT(proxy=proxy)
 
             elif messageType == 3:
                 authenticateMessage = ntlm.NTLMAuthChallengeResponse()
@@ -492,7 +517,7 @@ class HTTPRelayServer(Thread):
                         # Uncomment lines below to keep relaying after login failures
                         # LOG.info("(HTTP): Connection from %s@%s controlled, attacking target %s://%s" % (self.authUser, self.client_address[0], self.target.scheme, self.target.netloc))
 
-                        # self.do_REDIRECT()
+                        # self.do_REDIRECT(proxy=proxy)
                     else:
                         # If it was an anonymous login, send 401
                         self.do_AUTHHEAD(b'NTLM', proxy=proxy)
@@ -551,7 +576,7 @@ class HTTPRelayServer(Thread):
 
                         # We have the next target, let's keep relaying...
                         LOG.info("(HTTP): Connection from %s@%s controlled, attacking target %s://%s" % (self.authUser, self.client_address[0], self.target.scheme, self.target.netloc))
-                        self.do_REDIRECT()
+                        self.do_REDIRECT(proxy=proxy)
 
         def do_attack(self):
             # Check if SOCKS is enabled and if we support the target scheme
