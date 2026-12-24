@@ -278,7 +278,7 @@ class DCERPCTransport:
         self._aesKey   = aesKey
         self._TGT      = TGT
         self._TGS      = TGS
-        if lmhash != '' or nthash != '':
+        if lmhash or nthash:
             if len(lmhash) % 2:
                 lmhash = '0%s' % lmhash
             if len(nthash) % 2:
