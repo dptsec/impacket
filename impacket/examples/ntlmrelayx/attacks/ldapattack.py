@@ -1086,6 +1086,22 @@ class LDAPAttack(ProtocolAttack):
         # Create new dumper object
         domainDumper = ldapdomaindump.domainDumper(self.client.server, self.client, domainDumpConfig)
 
+        # An anonymous/unauthenticated bind (e.g. a relayed anonymous NTLM auth that
+        # reached LDAP) cannot read the directory. Running attacks on it poisons the
+        # one-shot dump flags for a later genuine victim and crashes empty lookups, so
+        # confirm we have an authenticated identity first. who_am_i() returns the
+        # authorization identity ('u:DOMAIN\\user' when authenticated) and an empty
+        # value for an anonymous bind; if the request is unsupported it returns None
+        # and we fall through to preserve the previous behaviour.
+        whoami = None
+        try:
+            whoami = self.client.extend.standard.who_am_i()
+        except Exception as e:
+            LOG.debug('LDAP "Who Am I?" request failed: %s' % e)
+        if whoami is not None and not whoami.split(':', 1)[-1].strip():
+            LOG.error('Relayed LDAP session is anonymous (no authenticated identity); skipping LDAP attacks')
+            return
+
         if self.config.interactive:
             if self.tcp_shell is not None:
                 LOG.info('Started interactive Ldap shell via TCP on 127.0.0.1:%d as %s/%s' % (self.tcp_shell.port, self.domain, self.username))
