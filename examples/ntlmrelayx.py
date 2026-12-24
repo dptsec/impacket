@@ -208,6 +208,7 @@ def start_servers(options, threads):
         c.setSMBRPCAttack(options.rpc_attack)
         c.setInterfaceIp(options.interface_ip)
         c.setExploitOptions(options.remove_mic, options.remove_target, options.remove_sign_seal)
+        c.setUserFilter(options.relay_user, options.relay_users_file)
         c.setReauthBypassOptions(options.reauth_bypass, options.reauth_bypass_hashes)
         c.setWebDAVOptions(options.serve_image)
         c.setIsADCSAttack(options.adcs)
@@ -296,6 +297,14 @@ if __name__ == '__main__':
                                   "to the client')")
     parser.add_argument('-tf', action='store', metavar = 'TARGETSFILE', help='File that contains targets by hostname or '
                                                                              'full URL, one per line')
+    parser.add_argument('-ru', '--relay-user', action='append', metavar='USER', help='Only relay this authenticating user; '
+                        'any other user is quietly dropped (no relay, connection left to fail normally). Formats: username, '
+                        'DOMAIN/username, DOMAIN\\username or username@domain; a bare username matches in any domain. Repeat '
+                        'the flag or comma-separate to allow several users. Can be combined with --relay-users-file. By '
+                        'default (neither option set) every user is relayed.')
+    parser.add_argument('-ruf', '--relay-users-file', action='store', metavar='FILE', help='File with one allowed user per '
+                        'line (same formats as --relay-user); blank lines and lines starting with # are ignored. '
+                        'Authenticating users not listed here or via --relay-user are quietly dropped.')
     parser.add_argument('-w', action='store_true', help='Watch the target file for changes and update target list '
                                                         'automatically (only valid with -tf)')
     parser.add_argument('-i','--interactive', action='store_true',help='Launch an smbclient, LDAP console or SQL shell instead'

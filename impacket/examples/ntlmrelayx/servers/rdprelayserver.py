@@ -325,6 +325,11 @@ class RDPRelayServer(Thread):
 
                         LOG.debug("(RDP): Received NTLMSSP AUTHENTICATE from %s@%s" % (self.authUser, client_address[0]))
 
+                        if not self.config.isUserAllowed(self.authUser):
+                            # Not in the relay user allowlist: quietly drop without relaying.
+                            LOG.info("(RDP): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, client_address[0]))
+                            break
+
                         if challenge and self.config.outputFile:
                             ntlm_hash_data = outputToJohnFormat(
                                 challenge,
