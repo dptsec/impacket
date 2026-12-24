@@ -19,6 +19,21 @@ raw data, and the object-oriented API makes it simple to work with
 deep hierarchies of protocols. The library provides a set of tools
 as examples of what can be done within the context of this library.
 
+About This Fork
+---------------
+
+This is a fork of [Fortra's Impacket](https://github.com/fortra/impacket), maintained at [`dptsec/impacket`](https://github.com/dptsec/impacket). It follows upstream closely and adds bug fixes, most of them for problems left over from the move to Python 3. Every fix comes with an automated test.
+
+### What's different
+
+* **Safer relaying with `ntlmrelayx`.** Anonymous (no-credential) logins are rejected again instead of being relayed by accident. The HTTP server now asks those clients to authenticate properly, and the LDAP attack checks that it really has a logged-in identity before it does anything.
+* **More stable relay servers.** The HTTP and WinRM listeners no longer crash on malformed requests, TLS probes or oversized headers. RPC-over-HTTP relays no longer hang, and connections that are kept open no longer get out of sync when a request has a body.
+* **SOCKS proxy fixes.** SOCKS4a hostname lookups work again, and the HTTP, IMAP and SMTP proxy plugins handle traffic correctly under Python 3.
+* **Pass-the-hash works more reliably.** Many tools could take the wrong path when only one half of a hash was given, or when a hash was empty. This is fixed across NTLM, SMB, LDAP, MSSQL, SAMR password changes, Kerberos fallback and the PAC examples.
+* **Kerberos DES keys.** Weak DES keys are now detected and corrected as the RFC requires, instead of being silently ignored.
+* **`secretsdump` and registry parsing.** The internal `NL$Control` entry is no longer reported as a secret, empty secret values no longer cause crashes, and some registry layouts that used to fail now parse correctly.
+* **Better test coverage.** New offline tests cover all of the above, so these bugs are caught without needing a lab domain.
+
 What protocols are featured?
 ----------------------------
 
@@ -40,6 +55,7 @@ Maintainer
 Table of Contents
 =================
 
+* [About This Fork](#about-this-fork)
 * [Getting Impacket](#getting-impacket)
 * [Setup](#setup)
 * [Testing](#testing)
