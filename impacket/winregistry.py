@@ -257,7 +257,7 @@ class saveRegistryParser(Registry):
             if block['Data'][:2] in StructMappings:
                 return StructMappings[block['Data'][:2]](block['Data'])
             else:
-                LOG.debug("Unknown type 0x%s" % block['Data'][:2])
+                LOG.debug("Unknown type 0x%s" % block['Data'][:2].hex())
                 return block
             return None
 
@@ -350,7 +350,7 @@ class saveRegistryParser(Registry):
             # Special case here, don't know exactly why, an ri pointing to a NK :-o
             offset = unpack('<L', hashData[:4])[0]
             nk = self.__getBlock(offset)
-            if nk['KeyName'] == key:
+            if nk['KeyName'].decode('utf-8') == key:
                 return offset
         else:
             LOG.critical("UNKNOWN Magic %s" % magic)
@@ -405,7 +405,7 @@ class saveRegistryParser(Registry):
 
         if lf['Magic'] == 'ri':
             # ri points to lf/lh records, so we must parse them before
-            records = ''
+            records = b''
             for i in range(lf['NumKeys']):
                 offset = unpack('<L', data[:4])[0]
                 l = self.__getBlock(offset)
@@ -493,7 +493,7 @@ class saveRegistryParser(Registry):
 
             if lf['Magic'] == 'ri':
                 # ri points to lf/lh records, so we must parse them before
-                records = ''
+                records = b''
                 for i in range(lf['NumKeys']):
                     offset = unpack('<L', data[:4])[0]
                     l = self.__getBlock(offset)
