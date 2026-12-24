@@ -24,7 +24,7 @@ from impacket.examples.ntlmrelayx.servers.socksserver import SocksRelay
 # Besides using this base class you need to define one global variable when
 # writing a plugin:
 PLUGIN_CLASS = "SMTPSocksRelay"
-EOL = '\r\n'
+EOL = b'\r\n'
 
 class SMTPSocksRelay(SocksRelay):
     PLUGIN_NAME = 'SMTP Socks Plugin'
@@ -48,12 +48,15 @@ class SMTPSocksRelay(SocksRelay):
         pass
 
     def skipAuthentication(self):
-        self.socksSocket.send('220 Microsoft ESMTP MAIL Service ready'+EOL)
+        self.socksSocket.send(b'220 Microsoft ESMTP MAIL Service ready' + EOL)
 
         # Next should be the client sending the EHLO command
-        cmd, params = self.recvPacketClient().split(' ',1)
-        if cmd.upper() == 'EHLO':
-            clientcapabilities = self.getServerEhlo().split('\n')
+        cmd, params = self.recvPacketClient().split(b' ', 1)
+        if cmd.upper() == b'EHLO':
+            server_ehlo = self.getServerEhlo()
+            if isinstance(server_ehlo, bytes):
+                server_ehlo = server_ehlo.decode('ascii', errors='replace')
+            clientcapabilities = server_ehlo.split('\n')
             # Don't offer these AUTH options so the client won't use them
             # also don't offer STARTTLS since that will break things
             blacklist = ['X-EXPS GSSAPI NTLM', 'STARTTLS', 'AUTH NTLM']
@@ -70,33 +73,35 @@ class SMTPSocksRelay(SocksRelay):
 
             LOG.debug('SMTP: Sending mirrored capabilities from server: %s' % ', '.join(clientcapabilities))
             # Prepare capabilities
-            delim = EOL+'250-'
-            caps = delim.join(clientcapabilities[:-1]) + EOL + '250 ' + clientcapabilities[-1] + EOL
-            self.socksSocket.send('250-%s' % caps)
+            delim = '\r\n250-'
+            caps = (delim.join(clientcapabilities[:-1]) + '\r\n250 ' + clientcapabilities[-1] + '\r\n').encode('ascii')
+            self.socksSocket.send(b'250-' + caps)
         else:
-            LOG.error('SMTP: Socks plugin expected EHLO command, but got: %s %s' % (cmd, params))
+            LOG.error('SMTP: Socks plugin expected EHLO command, but got: %s %s' % (
+                cmd.decode('utf-8', errors='replace'), params.decode('utf-8', errors='replace')))
             return False
         # next
-        cmd, params = self.recvPacketClient().split(' ', 1)
-        args = params.split(' ')
-        if cmd.upper() == 'AUTH' and args[0] == 'LOGIN':
+        cmd, params = self.recvPacketClient().split(b' ', 1)
+        args = params.split(b' ')
+        if cmd.upper() == b'AUTH' and args[0].strip().upper() == b'LOGIN':
             # OK, ask for their username
-            self.socksSocket.send('334 VXNlcm5hbWU6'+EOL)
+            self.socksSocket.send(b'334 VXNlcm5hbWU6' + EOL)
             # Client will now send their AUTH
             data = self.socksSocket.recv(self.packetSize)
             # This contains base64(username), decode
             creds = base64.b64decode(data.strip())
-            self.username = creds.upper()
+            self.username = creds.decode('utf-8').upper()
             # Client will now send the password, we don't care for it but receive it anyway
-            self.socksSocket.send('334 UGFzc3dvcmQ6'+EOL)
+            self.socksSocket.send(b'334 UGFzc3dvcmQ6' + EOL)
             data = self.socksSocket.recv(self.packetSize)
-        elif cmd.upper() == 'AUTH' and args[0] == 'PLAIN':
+        elif cmd.upper() == b'AUTH' and args[0].upper() == b'PLAIN':
             # Simple login
             # This contains base64(\x00username\x00password), decode and split
             creds = base64.b64decode(args[1].strip())
-            self.username = creds.split('\x00')[1].upper()
+            self.username = creds.split(b'\x00')[1].decode('utf-8').upper()
         else:
-            LOG.error('SMTP: Socks plugin expected AUTH PLAIN or AUTH LOGIN command, but got: %s %s' % (cmd, params))
+            LOG.error('SMTP: Socks plugin expected AUTH PLAIN or AUTH LOGIN command, but got: %s %s' % (
+                cmd.decode('utf-8', errors='replace'), params.decode('utf-8', errors='replace')))
             return False
 
         # Check if we have a connection for the user
@@ -116,34 +121,36 @@ class SMTPSocksRelay(SocksRelay):
             return False
 
         # We arrived here, that means all is OK
-        self.socksSocket.send('235 2.7.0 Authentication successful%s' % EOL)
+        self.socksSocket.send(b'235 2.7.0 Authentication successful' + EOL)
         self.relaySocket = self.session.sock
         self.relaySocketFile = self.session.file
         return True
 
     def tunnelConnection(self):
-        doneIndicator = EOL+'.'+EOL
+        doneIndicator = EOL + b'.' + EOL
         while True:
             data = self.socksSocket.recv(self.packetSize)
-            # If this returns with an empty string, it means the socket was closed
-            if data == '':
+            # If this returns with an empty byte string, it means the socket was closed
+            if data == b'':
                 return
-            info = data.strip().split(' ')
+            info = data.strip().split(b' ')
             # See if a QUIT command was sent, in which case we want to close
             # the connection to the client but keep the relayed connection alive
-            if info[0].upper() == 'QUIT':
+            if info[0].upper() == b'QUIT':
                 LOG.debug('Client sent QUIT command, closing socks connection to client')
-                self.socksSocket.send('221 2.0.0 Service closing transmission channel%s' % EOL)
+                self.socksSocket.send(b'221 2.0.0 Service closing transmission channel' + EOL)
                 return
             self.relaySocket.send(data)
             data = self.relaySocket.recv(self.packetSize)
             self.socksSocket.send(data)
-            if info[0].upper() == 'DATA':
+            if info[0].upper() == b'DATA':
                 LOG.debug('SMTP Socks entering DATA transfer mode')
                 # DATA transfer, forward to the server till done
                 while data[-5:] != doneIndicator:
                     prevdata = data
                     data = self.socksSocket.recv(self.packetSize)
+                    if data == b'':
+                        return
                     self.relaySocket.send(data)
                     if len(data) < 5:
                         # This can happen, the .CRLF will be in a packet after the first CRLF

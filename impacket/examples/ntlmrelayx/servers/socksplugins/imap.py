@@ -24,7 +24,7 @@ from impacket.examples.ntlmrelayx.servers.socksserver import SocksRelay
 # Besides using this base class you need to define one global variable when
 # writing a plugin:
 PLUGIN_CLASS = "IMAPSocksRelay"
-EOL = '\r\n'
+EOL = b'\r\n'
 
 class IMAPSocksRelay(SocksRelay):
     PLUGIN_NAME = 'IMAP Socks Plugin'
@@ -50,12 +50,15 @@ class IMAPSocksRelay(SocksRelay):
         pass
 
     def skipAuthentication(self):
-        self.socksSocket.sendall('* OK The Microsoft Exchange IMAP4 service is ready.'+EOL)
+        self.socksSocket.sendall(b'* OK The Microsoft Exchange IMAP4 service is ready.' + EOL)
 
         # Next should be the client requesting CAPABILITIES
         tag, cmd = self.recvPacketClient()
-        if cmd.upper() == 'CAPABILITY':
-            clientcapabilities = list(self.getServerCapabilities())
+        if cmd.upper() == b'CAPABILITY':
+            clientcapabilities = [
+                c.decode('ascii') if isinstance(c, bytes) else c
+                for c in self.getServerCapabilities()
+            ]
             # Don't offer these AUTH options so the client won't use them
             blacklist = ['AUTH=GSSAPI', 'AUTH=NTLM', 'LOGINDISABLED']
             for cap in blacklist:
@@ -70,26 +73,27 @@ class IMAPSocksRelay(SocksRelay):
                 clientcapabilities.append('LOGIN')
 
             LOG.debug('IMAP: Sending mirrored capabilities from server: %s' % ' '.join(clientcapabilities))
-            self.socksSocket.sendall('* CAPABILITY %s%s%s OK CAPABILITY completed.%s' % (' '.join(clientcapabilities), EOL, tag, EOL))
+            caps_bytes = ' '.join(clientcapabilities).encode('ascii')
+            self.socksSocket.sendall(b'* CAPABILITY ' + caps_bytes + EOL + tag + b' OK CAPABILITY completed.' + EOL)
         else:
-            LOG.error('IMAP: Socks plugin expected CAPABILITY command, but got: %s' % cmd)
+            LOG.error('IMAP: Socks plugin expected CAPABILITY command, but got: %s' % cmd.decode('utf-8', errors='replace'))
             return False
         # next
         tag, cmd = self.recvPacketClient()
-        args = cmd.split(' ')
-        if cmd.upper() == 'AUTHENTICATE PLAIN':
+        args = cmd.split(b' ')
+        if cmd.upper() == b'AUTHENTICATE PLAIN':
             # Send continuation command
-            self.socksSocket.sendall('+'+EOL)
+            self.socksSocket.sendall(b'+' + EOL)
             # Client will now send their AUTH
             data = self.socksSocket.recv(self.packetSize)
             # This contains base64(\x00username\x00password), decode and split
             creds = base64.b64decode(data.strip())
-            self.username = creds.split('\x00')[1].upper()
-        elif args[0].upper() == 'LOGIN':
+            self.username = creds.split(b'\x00')[1].decode('utf-8').upper()
+        elif args[0].upper() == b'LOGIN':
             # Simple login
-            self.username = args[1].upper()
+            self.username = args[1].decode('utf-8').upper()
         else:
-            LOG.error('IMAP: Socks plugin expected LOGIN or AUTHENTICATE PLAIN command, but got: %s' % cmd)
+            LOG.error('IMAP: Socks plugin expected LOGIN or AUTHENTICATE PLAIN command, but got: %s' % cmd.decode('utf-8', errors='replace'))
             return False
 
         # Check if we have a connection for the user
@@ -109,14 +113,14 @@ class IMAPSocksRelay(SocksRelay):
             return False
 
         # We arrived here, that means all is OK
-        self.socksSocket.sendall('%s OK %s completed.%s' % (tag, args[0].upper(), EOL))
+        self.socksSocket.sendall(tag + b' OK ' + args[0].upper() + b' completed.' + EOL)
         self.relaySocket = self.session.sock
         self.relaySocketFile = self.session.file
         return True
 
     def tunnelConnection(self):
-        keyword = ''
-        tag = ''
+        keyword = b''
+        tag = b''
         while True:
             try:
                 data = self.socksSocket.recv(self.packetSize)
@@ -125,8 +129,8 @@ class IMAPSocksRelay(SocksRelay):
                 print((keyword, tag))
                 LOG.debug('IMAP: sockSocket recv(): %s' % (str(e)))
                 break
-            # If this returns with an empty string, it means the socket was closed
-            if data == '':
+            # If this returns with an empty byte string, it means the socket was closed
+            if data == b'':
                 break
             # Set the new keyword, unless it is false, then break out of the function
             result = self.processTunnelData(keyword, tag, data)
@@ -136,19 +140,19 @@ class IMAPSocksRelay(SocksRelay):
             # If its not false, it's a tuple with the keyword and tag
             keyword, tag = result
 
-        if tag != '':
+        if tag != b'':
             # Store the tag in the session so we can continue
             tag = int(tag)
             if self.idleState is True:
-                self.relaySocket.sendall('DONE%s' % EOL)
+                self.relaySocket.sendall(b'DONE' + EOL)
                 self.relaySocketFile.readline()
 
             if self.shouldClose:
-                tag +=1
-                self.relaySocket.sendall('%s CLOSE%s' % (tag, EOL))
+                tag += 1
+                self.relaySocket.sendall(b'%d CLOSE' % tag + EOL)
                 self.relaySocketFile.readline()
 
-            self.session.tagnum = tag+1
+            self.session.tagnum = tag + 1
 
         return
 
@@ -157,29 +161,29 @@ class IMAPSocksRelay(SocksRelay):
         # was a continuation. In the case of the continuation we still check if
         # there were commands issued after
         analyze = data.split(EOL)[:-1]
-        if keyword == '+':
+        if keyword == b'+':
             # We do send the continuation to the server
             # but we don't analyze it
-            self.relaySocket.sendall(analyze.pop(0)+EOL)
-            keyword = ''
+            self.relaySocket.sendall(analyze.pop(0) + EOL)
+            keyword = b''
 
         for line in analyze:
-            info = line.split(' ')
+            info = line.split(b' ')
             tag = info[0]
             # See if a LOGOUT command was sent, in which case we want to close
             # the connection to the client but keep the relayed connection alive
             # also handle APPEND commands
             try:
-                if info[1].upper() == 'IDLE':
+                if info[1].upper() == b'IDLE':
                     self.idleState = True
-                elif info[1].upper() == 'DONE':
+                elif info[1].upper() == b'DONE':
                     self.idleState = False
-                elif info[1].upper() == 'CLOSE':
+                elif info[1].upper() == b'CLOSE':
                     self.shouldClose = False
-                elif info[1].upper() == 'LOGOUT':
-                    self.socksSocket.sendall('%s OK LOGOUT completed.%s' % (tag, EOL))
+                elif info[1].upper() == b'LOGOUT':
+                    self.socksSocket.sendall(tag + b' OK LOGOUT completed.' + EOL)
                     return False
-                elif info[1].upper() == 'APPEND':
+                elif info[1].upper() == b'APPEND':
                     LOG.debug('IMAP socks APPEND command detected, forwarding email data')
                     # APPEND command sent, forward all the data, no further commands here
                     self.relaySocket.sendall(data)
@@ -187,7 +191,7 @@ class IMAPSocksRelay(SocksRelay):
 
                     # https://tools.ietf.org/html/rfc7888
                     literal = info[4][1:-1]
-                    if literal[-1] == '+':
+                    if literal[-1:] == b'+':
                         literalPlus = True
                         totalSize = int(literal[:-1])
                     else:
@@ -209,18 +213,18 @@ class IMAPSocksRelay(SocksRelay):
                     break
             except IndexError:
                 pass
-            self.relaySocket.sendall(line+EOL)
+            self.relaySocket.sendall(line + EOL)
 
         # Send the response back to the client, until the command is complete
         # or the server requests more data
-        while keyword != tag and keyword != '+':
+        while keyword != tag and keyword != b'+':
             try:
                 data = self.relaySocketFile.readline()
             except Exception as e:
                 # This didn't break the connection to the server, don't make it fatal
                 LOG.debug("IMAP relaySocketFile: %s" % str(e))
                 return False
-            keyword = data.split(' ', 2)[0]
+            keyword = data.split(b' ', 2)[0]
             try:
                 self.socksSocket.sendall(data)
             except Exception as e:
@@ -233,5 +237,5 @@ class IMAPSocksRelay(SocksRelay):
 
     def recvPacketClient(self):
         data = self.socksSocket.recv(self.packetSize)
-        space = data.find(' ')
+        space = data.find(b' ')
         return (data[:space], data[space:].strip())

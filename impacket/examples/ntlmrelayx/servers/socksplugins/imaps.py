@@ -24,7 +24,7 @@ from OpenSSL import SSL
 # Besides using this base class you need to define one global variable when
 # writing a plugin:
 PLUGIN_CLASS = "IMAPSSocksRelay"
-EOL = '\r\n'
+EOL = b'\r\n'
 
 class IMAPSSocksRelay(SSLServerMixin, IMAPSocksRelay):
     PLUGIN_NAME = 'IMAPS Socks Plugin'
@@ -53,13 +53,15 @@ class IMAPSSocksRelay(SSLServerMixin, IMAPSocksRelay):
         return True
 
     def tunnelConnection(self):
-        keyword = ''
-        tag = ''
+        keyword = b''
+        tag = b''
         while True:
             try:
                 data = self.socksSocket.recv(self.packetSize)
             except SSL.ZeroReturnError:
                 # The SSL connection was closed, return
+                break
+            if data == b'':
                 break
             # Set the new keyword, unless it is false, then break out of the function
             result = self.processTunnelData(keyword, tag, data)
@@ -68,16 +70,16 @@ class IMAPSSocksRelay(SSLServerMixin, IMAPSocksRelay):
             # If its not false, it's a tuple with the keyword and tag
             keyword, tag = result
 
-        if tag != '':
+        if tag != b'':
             # Store the tag in the session so we can continue
             tag = int(tag)
             if self.idleState is True:
-                self.relaySocket.sendall('DONE%s' % EOL)
+                self.relaySocket.sendall(b'DONE' + EOL)
                 self.relaySocketFile.readline()
 
             if self.shouldClose:
                 tag += 1
-                self.relaySocket.sendall('%s CLOSE%s' % (tag, EOL))
+                self.relaySocket.sendall(b'%d CLOSE' % tag + EOL)
                 self.relaySocketFile.readline()
 
             self.session.tagnum = tag + 1
