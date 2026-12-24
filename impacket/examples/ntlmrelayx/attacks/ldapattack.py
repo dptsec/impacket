@@ -593,10 +593,12 @@ class LDAPAttack(ProtocolAttack):
             hasFullControl = False
             secDesc = ldaptypes.SR_SECURITY_DESCRIPTOR()
             secDesc.fromString(sdData)
-            if secDesc['OwnerSid'] != '' and secDesc['OwnerSid'].formatCanonical() in membersids:
+            if secDesc['OwnerSid'] and secDesc['OwnerSid'].formatCanonical() in membersids:
                 sid = secDesc['OwnerSid'].formatCanonical()
                 LOG.debug('Permission found: Full Control on %s; Reason: Owner via %s' % (dn, sidmapping[sid]))
                 hasFullControl = True
+            if not secDesc['Dacl']:
+                continue
             # Iterate over all the ACEs
             for ace in secDesc['Dacl'].aces:
                 sid = ace['Ace']['Sid'].formatCanonical()
