@@ -369,18 +369,18 @@ class TDS_LOGIN(Structure):
         Structure.__init__(self, data)
         if data is None:
             self["HostName"] = b""
-            self["UserName"] = ""
-            self["Password"] = ""
+            self["UserName"] = b""
+            self["Password"] = b""
             self["AppName"] = b""
             self["ServerName"] = b""
             self["CltIntName"] = b""
             self["SSPI"] = b""
             self["OptionFlags2"] = 0
             self["OptionFlags3"] = 0
-            self["Language"] = ""
-            self["Database"] = ""
-            self["AtchDBFile"] = ""
-            self["ChangePassword"] = ""
+            self["Language"] = b""
+            self["Database"] = b""
+            self["AtchDBFile"] = b""
+            self["ChangePassword"] = b""
             self["ExtensionOffsetData"] = b""
             self["FeatureExtData"] = b""
 
@@ -468,14 +468,14 @@ class TDS_LOGIN(Structure):
 
         index += len(self["HostName"])
 
-        if self["UserName"] != "":
+        if self["UserName"]:
             self["UserNameOffset"] = index
         else:
             self["UserNameOffset"] = 0
 
         index += len(self["UserName"])
 
-        if self["Password"] != "":
+        if self["Password"]:
             self["PasswordOffset"] = index
         else:
             self["PasswordOffset"] = 0
@@ -1895,9 +1895,9 @@ class MSSQL:
                             # the password to lm/nt hashes and hope for the best. If that's already
                             # done, byebye.
                             if (
-                                lmhash == ""
-                                and nthash == ""
-                                and (aesKey == "" or aesKey is None)
+                                not lmhash
+                                and not nthash
+                                and not aesKey
                                 and TGT is None
                                 and TGS is None
                             ):
@@ -1946,9 +1946,9 @@ class MSSQL:
                         # the password to lm/nt hashes and hope for the best. If that's already
                         # done, byebye.
                         if (
-                            lmhash == ""
-                            and nthash == ""
-                            and (aesKey == "" or aesKey is None)
+                            not lmhash
+                            and not nthash
+                            and not aesKey
                             and TGT is None
                             and TGS is None
                         ):
@@ -2145,7 +2145,7 @@ class MSSQL:
         else:
             login["UserName"] = username.encode("utf-16le")
             login["Password"] = self.encryptPassword(password.encode("utf-16le"))
-            login["SSPI"] = ""
+            login["SSPI"] = b""
 
         # And finally we fill the Length field and send the TDS packet to initiate NTLM authentication
         login["Length"] = len(login.getData())
@@ -2334,9 +2334,9 @@ class MSSQL:
                         TDS_ENVCHANGE_PACKETSIZE,
                     ):
                         record = TDS_ENVCHANGE_VARCHAR(key["Data"])
-                        if record["OldValue"] == "":
+                        if record["OldValue"] == b"":
                             record["OldValue"] = "None".encode("utf-16le")
-                        elif record["NewValue"] == "":
+                        if record["NewValue"] == b"":
                             record["NewValue"] = "None".encode("utf-16le")
                         if key["Type"] == TDS_ENVCHANGE_DATABASE:
                             _type = "DATABASE"
