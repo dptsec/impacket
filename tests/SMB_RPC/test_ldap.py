@@ -62,8 +62,8 @@ class LDAPTests(RemoteTestCase):
             if isinstance(item, ldapasn1.SearchResultEntry) is not True:
                 continue
             for attribute in item["attributes"]:
-                if attribute["type"] == "nTSecurityDescriptor":
-                    secDesc = str(attribute["vals"][0])
+                if str(attribute["type"]) == "nTSecurityDescriptor":
+                    secDesc = attribute["vals"][0].asOctets()
                     # Converting it so we can use it
                     sd = SR_SECURITY_DESCRIPTOR()
                     sd.fromString(secDesc)
