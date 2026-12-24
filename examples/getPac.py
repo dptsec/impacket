@@ -270,20 +270,21 @@ class S4U2SELF:
         newCipher = _enctype_table[int(tgs['ticket']['enc-part']['etype'])]
 
         # Pass the hash/aes key :P
-        if self.__nthash != '' and (isinstance(self.__nthash, bytes) and self.__nthash != b''):
-            key = Key(newCipher.enctype, unhexlify(self.__nthash))
+        if self.__nthash:
+            nthash_bytes = unhexlify(self.__nthash) if isinstance(self.__nthash, str) else self.__nthash
+            key = Key(newCipher.enctype, nthash_bytes)
         else:
             if newCipher.enctype == Enctype.RC4:
-                key = newCipher.string_to_key(password, '', None)
+                key = newCipher.string_to_key(self.__password, '', None)
             else:
-                key = newCipher.string_to_key(password, self.__domain.upper()+self.__username, None)
+                key = newCipher.string_to_key(self.__password, self.__domain.upper()+self.__username, None)
 
         try:
             # If is was plain U2U, this is the key
-            plainText = newCipher.decrypt(key, 2, str(cipherText))
+            plainText = newCipher.decrypt(key, 2, cipherText.asOctets())
         except:
             # S4USelf + U2U uses this other key
-            plainText = cipher.decrypt(sessionKey, 2, cipherText)
+            plainText = cipher.decrypt(sessionKey, 2, cipherText.asOctets())
 
         self.printPac(plainText)
 
