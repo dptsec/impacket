@@ -317,7 +317,11 @@ class WCFRelayServer(Thread):
             # For some attacks it is important to know the authenticated username, so we store it
             self.authUser = authenticateMessage.getUserString()
 
-            if authenticateMessage['user_name'] != b'' or self.target.hostname == '127.0.0.1':
+            if not self.server.config.isUserAllowed(self.authUser):
+                # Not in the relay user allowlist: quietly drop without relaying.
+                LOG.info("(WCF): %s is not in the allowed user list, dropping authentication" % self.authUser)
+                errorCode = STATUS_ACCESS_DENIED
+            elif authenticateMessage['user_name'] != b'' or self.target.hostname == '127.0.0.1':
                 clientResponse, errorCode = self.client.sendAuth(token)
             else:
                 # Anonymous login, send STATUS_ACCESS_DENIED so we force the client to send his credentials, except

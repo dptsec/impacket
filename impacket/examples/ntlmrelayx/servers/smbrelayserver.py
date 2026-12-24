@@ -413,7 +413,12 @@ class SMBRelayServer(Thread):
                 respToken2['ResponseToken'] = securityBlob
                 securityBlob = respToken2.getData()
 
-            if authenticateMessage['user_name'] == b'' and self.target.hostname != '127.0.0.1':
+            if not self.config.isUserAllowed(self.authUser):
+                # Not in the relay user allowlist: quietly drop. ACCESS_DENIED looks
+                # like an ordinary auth failure to the victim; we never touch the target.
+                LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
+                errorCode = STATUS_ACCESS_DENIED
+            elif authenticateMessage['user_name'] == b'' and self.target.hostname != '127.0.0.1':
                 # Anonymous NTLM carries no credentials; relaying it yields an
                 # unauthenticated session. Refuse it, as the other relay servers do,
                 # keeping the loopback exemption for local-call reflection.
@@ -486,6 +491,13 @@ class SMBRelayServer(Thread):
         connData = smbServer.getConnectionData(connId)
         authenticateMessage = connData['AUTHENTICATE_MESSAGE']
         self.authUser = authenticateMessage.getUserString()
+
+        if not self.config.isUserAllowed(self.authUser):
+            # Not in the relay user allowlist: quietly drop before selecting a target
+            # or opening a client. Answering the original tree connect looks like an
+            # ordinary (failed) share access to the victim.
+            LOG.info("(SMB): %s is not in the allowed user list, not relaying connection from %s" % (self.authUser, connData['ClientIP']))
+            return self.origsmb2TreeConnect(connId, smbServer, recvPacket)
 
         if self.config.disableMulti:
             return self.origsmb2TreeConnect(connId, smbServer, recvPacket)
@@ -765,8 +777,14 @@ class SMBRelayServer(Thread):
                 authenticateMessage.fromString(token)
                 self.authUser = authenticateMessage.getUserString()
 
-                clientResponse, errorCode = self.do_ntlm_auth(client,sessionSetupData['SecurityBlob'],
-                                                              connData['CHALLENGE_MESSAGE']['challenge'])
+                if not self.config.isUserAllowed(self.authUser):
+                    # Not in the relay user allowlist: quietly drop without relaying.
+                    # The ACCESS_DENIED packet below is returned to the victim as usual.
+                    LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
+                    errorCode = STATUS_ACCESS_DENIED
+                else:
+                    clientResponse, errorCode = self.do_ntlm_auth(client,sessionSetupData['SecurityBlob'],
+                                                                  connData['CHALLENGE_MESSAGE']['challenge'])
 
                 if errorCode != STATUS_SUCCESS:
                     # Let's return what the target returned, hope the client connects back again
@@ -848,7 +866,13 @@ class SMBRelayServer(Thread):
             connData['Capabilities'] = sessionSetupParameters['Capabilities']
 
             client = connData['SMBClient']
-            _, errorCode = client.sendStandardSecurityAuth(sessionSetupData)
+            self.authUser = ('%s/%s' % (sessionSetupData['PrimaryDomain'], sessionSetupData['Account'])).upper()
+            if not self.config.isUserAllowed(self.authUser):
+                # Not in the relay user allowlist: quietly drop without relaying.
+                LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
+                errorCode = STATUS_ACCESS_DENIED
+            else:
+                _, errorCode = client.sendStandardSecurityAuth(sessionSetupData)
 
             if errorCode != STATUS_SUCCESS:
                 # Let's return what the target returned, hope the client connects back again
@@ -914,6 +938,12 @@ class SMBRelayServer(Thread):
 
         authenticateMessage = connData['AUTHENTICATE_MESSAGE']
         self.authUser = authenticateMessage.getUserString()
+
+        if not self.config.isUserAllowed(self.authUser):
+            # Not in the relay user allowlist: quietly drop before selecting a target
+            # or opening a client.
+            LOG.info("(SMB): %s is not in the allowed user list, not relaying connection from %s" % (self.authUser, connData['ClientIP']))
+            return self.origsmbComTreeConnectAndX(connId, smbServer, SMBCommand, recvPacket)
 
         if self.config.disableMulti:
             return self.origsmbComTreeConnectAndX(connId, smbServer, SMBCommand, recvPacket)

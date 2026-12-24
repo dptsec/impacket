@@ -264,6 +264,12 @@ class RPCRelayServer(Thread):
                     # LOG.error('Empty username ... answering with %s' % rpc_status_codes[MSRPC_STATUS_CODE_RPC_S_ACCESS_DENIED])
                     # return self.send_error(MSRPC_STATUS_CODE_RPC_S_ACCESS_DENIED)
 
+                rpcAuthUser = authenticateMessage.getUserString()
+                if not self.server.config.isUserAllowed(rpcAuthUser):
+                    # Not in the relay user allowlist: quietly drop without relaying.
+                    LOG.info("(RPC): %s is not in the allowed user list, dropping authentication from %s" % (rpcAuthUser, self.client_address[0]))
+                    return None
+
                 try:
                     self.do_ntlm_auth(token, authenticateMessage)
                     self.client.setClientId()

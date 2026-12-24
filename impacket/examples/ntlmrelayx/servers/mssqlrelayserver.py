@@ -422,6 +422,15 @@ class MSSQLRelayServer(Thread):
                         
                         authenticateMessage = ntlm.NTLMAuthChallengeResponse()
                         authenticateMessage.fromString(authToken)
+
+                        mssqlAuthUser = authenticateMessage.getUserString()
+                        if not self.server.config.isUserAllowed(mssqlAuthUser):
+                            # Not in the relay user allowlist: quietly drop without relaying.
+                            # The client already received a login-failed above, so the
+                            # connection just ends.
+                            LOG.info("(MSSQL): %s is not in the allowed user list, dropping authentication from %s" % (mssqlAuthUser, self.client_address[0]))
+                            break
+
                         LOG.debug("(MSSQL): Relaying authentication to server")
                         
                         if not STATUS_SUCCESS in self.client.sendAuth(authToken):

@@ -52,6 +52,12 @@ class NTLMRelayxConfig:
         self.certfile = None
         self.keyfile = None
 
+        # Relay user allowlist. None means relay every authenticating user (default
+        # behavior). When set to a list of (domain_or_None, user) tuples, each relay
+        # server only relays an authenticating identity that matches an entry and
+        # quietly drops the rest.
+        self.allowedUsers = None
+
         self.command = None
         self.dumpLSA = False
 
@@ -292,6 +298,46 @@ class NTLMRelayxConfig:
 
         self.reauth_bypass = True
 
+    def setUserFilter(self, users, usersFile):
+        # Build the relay user allowlist from the repeatable --relay-user option
+        # (comma-separated entries allowed) and/or a --relay-users-file. Leaving both
+        # unset keeps allowedUsers as None, i.e. relay everyone (default behavior).
+        entries = []
+        if users:
+            for item in users:
+                entries.extend(item.split(','))
+
+        if usersFile:
+            with open(usersFile, 'r') as f:
+                entries.extend(f.read().splitlines())
+
+        allowed = []
+        for entry in entries:
+            parsed = _parse_user_filter_entry(entry)
+            if parsed is not None and parsed not in allowed:
+                allowed.append(parsed)
+
+        # No usable entries -> no filter, so an empty list never blocks everyone.
+        self.allowedUsers = allowed if allowed else None
+
+    def isUserAllowed(self, authUser):
+        # authUser is the canonical "DOMAIN/USER" string from
+        # NTLMAuthChallengeResponse.getUserString() (already uppercased). With no
+        # filter configured, every user is relayed (default behavior).
+        if self.allowedUsers is None:
+            return True
+
+        domain, _, user = authUser.partition('/')
+        domain = domain.upper()
+        user = user.upper()
+        for allowedDomain, allowedUser in self.allowedUsers:
+            if allowedUser != user:
+                continue
+            # A domainless entry matches the user in any domain.
+            if allowedDomain is None or allowedDomain == domain:
+                return True
+        return False
+
     def setHTTPS(self, https, certfile, keyfile):
         self.https = https
         self.certfile = certfile
@@ -347,6 +393,36 @@ class NTLMRelayxConfig:
 
     def setAltSid(self, altSid):
         self.altSid = altSid
+
+def _parse_user_filter_entry(entry):
+    # Normalize one relay-user allowlist entry to an uppercased
+    # (domain_or_None, user) tuple. Accepted formats: "user", "DOMAIN/user",
+    # "DOMAIN\\user" and "user@domain". Blank lines and '#' comments are ignored,
+    # and an empty domain part (e.g. "/user") is treated as domainless (any domain).
+    entry = entry.strip()
+    if not entry or entry.startswith('#'):
+        return None
+
+    if '\\' in entry:
+        domain, _, user = entry.partition('\\')
+    elif '/' in entry:
+        domain, _, user = entry.partition('/')
+    elif '@' in entry:
+        user, _, domain = entry.rpartition('@')
+    else:
+        domain, user = None, entry
+
+    user = user.strip().upper()
+    if not user:
+        return None
+
+    if domain is not None:
+        domain = domain.strip().upper()
+        if domain == '':
+            domain = None
+
+    return (domain, user)
+
 
 def parse_listening_ports(value):
     ports = set()

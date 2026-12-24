@@ -27,6 +27,7 @@ This is a fork of [Fortra's Impacket](https://github.com/fortra/impacket), maint
 ### What's different
 
 * **Safer relaying with `ntlmrelayx`.** Anonymous (no-credential) logins are rejected again instead of being relayed by accident. The HTTP server now asks those clients to authenticate properly, and the LDAP attack checks that it really has a logged-in identity before it does anything.
+* **Relay-user allowlist for `ntlmrelayx`.** New `--relay-user` / `--relay-users-file` options restrict relaying to named accounts (`username`, `DOMAIN/username`, `DOMAIN\username` or `username@domain`; a bare username matches in any domain). Any other authenticating user is quietly dropped across every relay server, so scoped engagements don't touch out-of-scope identities. Without the options, every user is relayed as before.
 * **More stable relay servers.** The HTTP and WinRM listeners no longer crash on malformed requests, TLS probes or oversized headers. RPC-over-HTTP relays no longer hang, and connections that are kept open no longer get out of sync when a request has a body.
 * **SOCKS proxy fixes.** SOCKS4a hostname lookups work again, and the HTTP, IMAP and SMTP proxy plugins handle traffic correctly under Python 3.
 * **Pass-the-hash works more reliably.** Many tools could take the wrong path when only one half of a hash was given, or when a hash was empty. This is fixed across NTLM, SMB, LDAP, MSSQL, SAMR password changes, Kerberos fallback and the PAC examples.

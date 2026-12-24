@@ -421,6 +421,13 @@ class HTTPRelayServer(Thread):
                 authenticateMessage.fromString(token)
                 self.authUser = authenticateMessage.getUserString()
 
+                if not self.server.config.isUserAllowed(self.authUser):
+                    # Not in the relay user allowlist: quietly drop before touching a
+                    # target. A 404 looks like an ordinary miss to the client.
+                    LOG.info("(HTTP): %s is not in the allowed user list, dropping connection from %s" % (self.authUser, self.client_address[0]))
+                    self.send_not_found()
+                    return
+
                 self.target = self.server.config.target.getTarget(identity = self.authUser)
                 if self.target is None:
                     if self.server.config.keepRelaying:
@@ -487,6 +494,13 @@ class HTTPRelayServer(Thread):
                 authenticateMessage = ntlm.NTLMAuthChallengeResponse()
                 authenticateMessage.fromString(token)
                 self.authUser = authenticateMessage.getUserString()
+
+                if not self.server.config.isUserAllowed(self.authUser):
+                    # Not in the relay user allowlist: quietly drop before relaying
+                    # the credentials to the target.
+                    LOG.info("(HTTP): %s is not in the allowed user list, dropping connection from %s" % (self.authUser, self.client_address[0]))
+                    self.send_not_found()
+                    return
 
                 if self.server.config.disableMulti:
                     target = '%s://%s@%s' % (self.target.scheme, self.authUser.replace("/", '\\'), self.target.netloc)
