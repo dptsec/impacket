@@ -10,8 +10,11 @@
 # for more information.
 #
 import unittest
+import warnings
 from binascii import unhexlify
+from unittest import mock
 
+from impacket.krb5 import crypto
 from impacket.krb5.crypto import (Key, Enctype, encrypt, decrypt,
                                   Cksumtype, verify_checksum, _zeropad,
                                   string_to_key, prf, cf2)
@@ -216,19 +219,37 @@ class AESTests(unittest.TestCase):
         self.assertEqual(k.contents, kb)
 
     def test_DES_string_to_key(self):
-        # DES string-to-key
-        string = b'password'
-        salt = b'ATHENA.MIT.EDUraeburn'
-        kb = h('cbc22fae235298e3')
-        k = string_to_key(Enctype.DES_MD5, string, salt)
-        self.assertEqual(k.contents, kb)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            # DES string-to-key
+            string = b'password'
+            salt = b'ATHENA.MIT.EDUraeburn'
+            kb = h('cbc22fae235298e3')
+            k = string_to_key(Enctype.DES_MD5, string, salt)
+            self.assertEqual(k.contents, kb)
 
-        # DES string-to-key
-        string = b'potatoe'
-        salt = b'WHITEHOUSE.GOVdanny'
-        kb = h('df3d32a74fd92a01')
-        k = string_to_key(Enctype.DES_MD5, string, salt)
-        self.assertEqual(k.contents, kb)
+            # DES string-to-key
+            string = b'potatoe'
+            salt = b'WHITEHOUSE.GOVdanny'
+            kb = h('df3d32a74fd92a01')
+            k = string_to_key(Enctype.DES_MD5, string, salt)
+            self.assertEqual(k.contents, kb)
+
+    def test_DES_string_to_key_fixes_weak_intermediate_and_final_keys(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', BytesWarning)
+            # "11111111" (0x31*8) and reversed 7-bit "FFFFFFFF" (0x46*8) XOR to 0,
+            # producing weak intermediate tempkey 0101010101010101 -> 01010101010101f1.
+            k = string_to_key(Enctype.DES_MD5, b'11111111', b'FFFFFFFF')
+            self.assertEqual(k.contents, h('58d023fb7315165e'))
+
+            # Also verify weak final checksumkey (e.g. 0101010101010101 after parity fix)
+            # flips byte 7 via ^= 0xF0 instead of crashing on immutable bytes item assignment.
+            fake_cipher = mock.Mock()
+            fake_cipher.encrypt.return_value = b'\x00' * 8
+            with mock.patch.object(crypto.DES, 'new', return_value=fake_cipher):
+                k_weak_final = string_to_key(Enctype.DES_MD5, b'password', b'SALT')
+            self.assertEqual(k_weak_final.contents, b'\x01\x01\x01\x01\x01\x01\x01\xf1')
 
 
 if __name__ == '__main__':

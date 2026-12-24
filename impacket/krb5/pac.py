@@ -419,7 +419,7 @@ def get_block_length(data_length):
 
 
 def _coerce_hex_key(key):
-    if key in (None, '', b''):
+    if not key:
         return None
 
     try:
