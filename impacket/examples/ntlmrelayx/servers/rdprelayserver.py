@@ -296,7 +296,12 @@ class RDPRelayServer(Thread):
                             LOG.error("(RDP): Could not connect to target %s" % self.target.netloc)
                             break
 
-                        challenge_message = relay_client.sendNegotiate(negotiate_message.getData())
+                        # Forward the client's NEGOTIATE verbatim. Re-serializing via
+                        # getData() can change the bytes (e.g. re-adding the
+                        # NTLMSSP_NEGOTIATE_VERSION flag), and the NTLMv2 MIC is computed
+                        # over the exact NEGOTIATE the client sent, so the target must see
+                        # those same bytes for the MIC to verify.
+                        challenge_message = relay_client.sendNegotiate(ntlm_token)
                         if challenge_message is False or challenge_message is None:
                             LOG.error("(RDP): Failed to get challenge from target")
                             break
@@ -346,7 +351,13 @@ class RDPRelayServer(Thread):
 
                         # Relay AUTHENTICATE to target
                         if relay_client:
-                            clientResponse, errorCode = relay_client.sendAuth(authenticate_message.getData())
+                            # Forward the client's AUTHENTICATE verbatim.
+                            # NTLMAuthChallengeResponse.getData() is lossy -- fromString()
+                            # never slices out the session key or MIC, so a getData()
+                            # round-trip drops them and recomputes offsets, invalidating
+                            # the NTLMv2 MIC. The relay client sends these bytes as-is, so
+                            # pass the raw token (matching the SMB/HTTP relay servers).
+                            clientResponse, errorCode = relay_client.sendAuth(ntlm_token)
 
                             if errorCode == STATUS_SUCCESS:
                                 relay_client.setClientId()
