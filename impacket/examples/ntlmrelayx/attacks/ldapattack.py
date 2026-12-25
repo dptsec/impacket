@@ -454,7 +454,6 @@ class LDAPAttack(ProtocolAttack):
 
         # Set SD flags to only query for DACL
         controls = security_descriptor_control(sdflags=0x04)
-        alreadyEscalated = True
 
         LOG.info('Querying domain security descriptor')
         self.client.search(domainDumper.root, '(&(objectCategory=domain))', attributes=['SAMAccountName','nTSecurityDescriptor'], controls=controls)
@@ -1325,8 +1324,10 @@ class LDAPAttack(ProtocolAttack):
                 LOG.info("Dumped info attribute for %d domain object(s) to %s.{grep,json,html}" % (len(entries), base))
 
         if not dumpedAdcs and self.config.dumpadcs:
-            dumpedAdcs = True
+            # Mark as done only after the dump completes, so a failure (an exception)
+            # does not make later sessions skip the ADCS dump.
             self.dumpADCS()
+            dumpedAdcs = True
             LOG.info("Done dumping ADCS info")
 
         # Dump Pre-Windows 2000 vulnerable computer accounts

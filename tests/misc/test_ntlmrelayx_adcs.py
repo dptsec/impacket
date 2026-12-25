@@ -10,6 +10,8 @@
 # for more information.
 #
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from OpenSSL import crypto
 from cryptography import x509
@@ -17,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import ExtensionOID, NameOID
 
+from impacket.examples.ntlmrelayx.attacks.httpattacks import adcsattack as adcsattack_module
 from impacket.examples.ntlmrelayx.attacks.httpattacks.adcsattack import ADCSAttack
 
 
@@ -117,6 +120,37 @@ class ADCSCertificateSigningRequestTests(unittest.TestCase):
                     request.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value,
                     "alice"
                 )
+
+
+class ADCSElevatedGuardTests(unittest.TestCase):
+    # The ELEVATED list suppresses re-running the attack for a user it already
+    # enrolled a certificate for. It must only record a user after enrollment
+    # actually succeeds -- otherwise a failed attempt makes every later session skip
+    # that user with "attack already performed".
+    @classmethod
+    def setUpClass(cls):
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def _make_attack(self, username):
+        attack = ADCSAttack.__new__(ADCSAttack)
+        attack.username = username
+        attack.config = SimpleNamespace(enumTemplates=False, template="User", altName=None)
+        attack.client = mock.Mock()
+        return attack
+
+    def test_failed_enrollment_does_not_mark_user_elevated(self):
+        username = "CORP/VICTIM_FAIL"
+        self.assertNotIn(username, adcsattack_module.ELEVATED)
+        attack = self._make_attack(username)
+        # The CA rejects the enrollment request.
+        attack.client.getresponse.return_value = mock.Mock(status=500)
+
+        with mock.patch.object(adcsattack_module.rsa, "generate_private_key",
+                               return_value=self.key):
+            attack._run()
+
+        # Not elevated -> a later session for this user is free to retry.
+        self.assertNotIn(username, adcsattack_module.ELEVATED)
 
 
 if __name__ == '__main__':
