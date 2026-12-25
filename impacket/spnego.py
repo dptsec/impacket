@@ -405,6 +405,14 @@ class SPNEGO_NegTokenInit(GSSAPI):
         decode_data = remaining_data[total_bytes3:]
         if len(decode_data) > 0:
             next_byte = unpack('B', decode_data[:1])[0]
+            # reqFlags [1] (0xa1) is OPTIONAL and, when a client sends it, it precedes
+            # the mechToken. Skip over it so the optional mechToken that follows is still
+            # parsed instead of being silently dropped.
+            if next_byte == ASN1_SUPPORTED_MECH:
+                decode_data = decode_data[1:]
+                _reqFlags, total_bytes_reqFlags = asn1decode(decode_data)
+                decode_data = decode_data[total_bytes_reqFlags:]
+                next_byte = unpack('B', decode_data[:1])[0] if len(decode_data) > 0 else 0
             if next_byte == ASN1_MECH_TOKEN:
                 # We have tokens in here!
                 decode_data = decode_data[1:]
