@@ -438,12 +438,10 @@ class WinRMSRelayServer(Thread):
                 authenticateMessage = ntlm.NTLMAuthChallengeResponse()
                 authenticateMessage.fromString(token)
 
-                if authenticateMessage['flags'] & ntlm.NTLMSSP_NEGOTIATE_UNICODE:
-                    self.authUser = ('%s/%s' % (authenticateMessage['domain_name'].decode('utf-16le'),
-                                                authenticateMessage['user_name'].decode('utf-16le'))).upper()
-                else:
-                    self.authUser = ('%s/%s' % (authenticateMessage['domain_name'].decode('ascii'),
-                                                authenticateMessage['user_name'].decode('ascii'))).upper()
+                # getUserString() handles the unicode/ascii decode and normalizes a UPN
+                # logon (empty domain, user@domain) to DOMAIN/USER, matching how the SMB
+                # and RPC servers build authUser, so the allowlist compares like for like.
+                self.authUser = authenticateMessage.getUserString()
 
                 if not self.server.config.isUserAllowed(self.authUser):
                     # Not in the relay user allowlist: quietly drop before touching a target.
@@ -497,12 +495,10 @@ class WinRMSRelayServer(Thread):
                 authenticateMessage = ntlm.NTLMAuthChallengeResponse()
                 authenticateMessage.fromString(token)
 
-                if authenticateMessage['flags'] & ntlm.NTLMSSP_NEGOTIATE_UNICODE:
-                    self.authUser = ('%s/%s' % (authenticateMessage['domain_name'].decode('utf-16le'),
-                                                authenticateMessage['user_name'].decode('utf-16le'))).upper()
-                else:
-                    self.authUser = ('%s/%s' % (authenticateMessage['domain_name'].decode('ascii'),
-                                                authenticateMessage['user_name'].decode('ascii'))).upper()
+                # getUserString() handles the unicode/ascii decode and normalizes a UPN
+                # logon (empty domain, user@domain) to DOMAIN/USER, matching how the SMB
+                # and RPC servers build authUser, so the allowlist compares like for like.
+                self.authUser = authenticateMessage.getUserString()
 
                 if not self.server.config.isUserAllowed(self.authUser):
                     # Not in the relay user allowlist: quietly drop before relaying.
