@@ -413,17 +413,23 @@ class SMBRelayServer(Thread):
                 respToken2['ResponseToken'] = securityBlob
                 securityBlob = respToken2.getData()
 
+            policyDropped = False
             if not self.config.isUserAllowed(self.authUser):
                 # Not in the relay user allowlist: quietly drop. ACCESS_DENIED looks
-                # like an ordinary auth failure to the victim; we never touch the target.
+                # like an ordinary auth failure to the victim. This is a policy drop,
+                # not a target auth failure, so we must not register the target as
+                # failed below (that would blacklist the host for later allowed users).
                 LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
                 errorCode = STATUS_ACCESS_DENIED
+                policyDropped = True
             elif authenticateMessage['user_name'] == b'' and self.target.hostname != '127.0.0.1':
                 # Anonymous NTLM carries no credentials; relaying it yields an
                 # unauthenticated session. Refuse it, as the other relay servers do,
-                # keeping the loopback exemption for local-call reflection.
+                # keeping the loopback exemption for local-call reflection. Like the
+                # allowlist drop above, this is a policy drop, not a target failure.
                 LOG.info("(SMB): Anonymous authentication from %s refused; not relaying" % connData['ClientIP'])
                 errorCode = STATUS_ACCESS_DENIED
+                policyDropped = True
             elif self.config.remove_mic:
                 clientResponse, errorCode = self.do_ntlm_auth(client, token,
                                                               connData['CHALLENGE_MESSAGE']['challenge'])
@@ -432,9 +438,10 @@ class SMBRelayServer(Thread):
                                                               connData['CHALLENGE_MESSAGE']['challenge'])
 
             if errorCode != STATUS_SUCCESS:
-                #Log this target as processed for this client
-                LOG.error("(SMB): Authenticating against %s://%s as %s FAILED" % (self.target.scheme, self.target.netloc, self.authUser))
-                self.targetprocessor.registerTarget(self.target, False, self.authUser)
+                if not policyDropped:
+                    #Log this target as processed for this client
+                    LOG.error("(SMB): Authenticating against %s://%s as %s FAILED" % (self.target.scheme, self.target.netloc, self.authUser))
+                    self.targetprocessor.registerTarget(self.target, False, self.authUser)
                 client.killConnection()
             else:
                 # We have a session, create a thread and do whatever we want
@@ -777,11 +784,16 @@ class SMBRelayServer(Thread):
                 authenticateMessage.fromString(token)
                 self.authUser = authenticateMessage.getUserString()
 
+                policyDropped = False
                 if not self.config.isUserAllowed(self.authUser):
                     # Not in the relay user allowlist: quietly drop without relaying.
                     # The ACCESS_DENIED packet below is returned to the victim as usual.
+                    # This is a policy drop, not a target failure, so leave the target
+                    # untouched (registering it as failed would blacklist the host for
+                    # later allowed users).
                     LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
                     errorCode = STATUS_ACCESS_DENIED
+                    policyDropped = True
                 else:
                     clientResponse, errorCode = self.do_ntlm_auth(client,sessionSetupData['SecurityBlob'],
                                                                   connData['CHALLENGE_MESSAGE']['challenge'])
@@ -800,10 +812,11 @@ class SMBRelayServer(Thread):
                     packet['ErrorCode']   = errorCode >> 16
                     packet['ErrorClass']  = errorCode & 0xff
 
-                    LOG.error("(SMB): Authenticating against %s://%s as %s FAILED" % (self.target.scheme, self.target.netloc, self.authUser))
+                    if not policyDropped:
+                        LOG.error("(SMB): Authenticating against %s://%s as %s FAILED" % (self.target.scheme, self.target.netloc, self.authUser))
 
-                    #Log this target as processed for this client
-                    self.targetprocessor.registerTarget(self.target, False, self.authUser)
+                        #Log this target as processed for this client
+                        self.targetprocessor.registerTarget(self.target, False, self.authUser)
 
                     client.killConnection()
 
@@ -867,10 +880,15 @@ class SMBRelayServer(Thread):
 
             client = connData['SMBClient']
             self.authUser = ('%s/%s' % (sessionSetupData['PrimaryDomain'], sessionSetupData['Account'])).upper()
+            policyDropped = False
             if not self.config.isUserAllowed(self.authUser):
-                # Not in the relay user allowlist: quietly drop without relaying.
+                # Not in the relay user allowlist: quietly drop without relaying. This is
+                # a policy drop, not a target failure, so leave the target untouched
+                # (registering it as failed would blacklist the host for later allowed
+                # users).
                 LOG.info("(SMB): %s is not in the allowed user list, dropping authentication from %s" % (self.authUser, connData['ClientIP']))
                 errorCode = STATUS_ACCESS_DENIED
+                policyDropped = True
             else:
                 _, errorCode = client.sendStandardSecurityAuth(sessionSetupData)
 
@@ -889,7 +907,8 @@ class SMBRelayServer(Thread):
                 packet['ErrorClass']  = errorCode & 0xff
 
                 #Log this target as processed for this client
-                self.targetprocessor.registerTarget(self.target, False, self.authUser)
+                if not policyDropped:
+                    self.targetprocessor.registerTarget(self.target, False, self.authUser)
 
                 # Finish client's connection
                 #client.killConnection()
