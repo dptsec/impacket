@@ -142,7 +142,6 @@ class ADCSAttack:
         LOG.info("Getting certificate...")
 
         self.client.request("POST", "/certsrv/certfnsh.asp", body=data, headers=headers)
-        ELEVATED.append(self.username)
         response = self.client.getresponse()
 
         if response.status != 200:
@@ -156,6 +155,9 @@ class ADCSAttack:
             return
 
         certificate_id = found[0]
+        # Mark the user as elevated only once enrollment actually succeeded, so a failed
+        # attempt does not make later sessions skip this user ("attack already performed").
+        ELEVATED.append(self.username)
 
         self.client.request("GET", "/certsrv/certnew.cer?ReqID=" + certificate_id)
         response = self.client.getresponse()
